@@ -4,7 +4,7 @@ Slice 1: session auth, Employee drafts and submission. See `../docs/api-contract
 
 ## Local setup
 
-Requirements: PHP 8.3+, Composer, MySQL 8.0.16+ (CHECK constraints are relied on).
+Requirements: PHP 8.4.1+, Composer, MySQL 8.0.16+ (CHECK constraints are relied on).
 
 ```bash
 cp .env.example .env          # set DB_* for your MySQL
@@ -18,6 +18,17 @@ Tests run against a separate MySQL database, `procurement_test` (see `phpunit.xm
 ```bash
 php artisan test
 ```
+
+## CI
+
+`.github/workflows/backend-ci.yml` runs on every push and pull request. It uses PHP 8.4, the minimum the project supports (`composer.json` requires `^8.4.1`), and a throwaway `mysql:8.4` service. The same checks can be run locally from `backend/`:
+
+| CI step | Local command |
+|---|---|
+| Install from the lockfile | `composer install` |
+| Formatting | `vendor/bin/pint --test` (drop `--test` to fix) |
+| Migrations | `DB_DATABASE=procurement_test php artisan migrate` (optional; the tests migrate `procurement_test` themselves) |
+| Test suite | `php artisan test` |
 
 ## Development accounts
 
