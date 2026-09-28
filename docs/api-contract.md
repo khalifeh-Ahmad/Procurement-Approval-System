@@ -1,0 +1,346 @@
+# Procurement & Approval System — API Contract
+
+Source of truth together with MVP requirements (revision 2) and the conceptual data model.
+
+## Changelog
+
+| Version | Change |
+|---|---|
+| 1.1 | Audit scope stated explicitly: only CREATED, SUBMITTED, FORWARDED, APPROVED, REJECTED create business audit entries (§7). |
+| 1.1 | The error-check order (§2) is a *logical* contract — which status wins when several apply — not a promise about middleware execution order. |
+| 1.1 | CSRF token mismatch returns Laravel's standard **419**; it is no longer remapped to 403 (§4, §6). |
+| 1.1 | Abbreviated JSON examples are labelled **partial**; every success body uses the `{ "data": … }` envelope (§3). |
+| 1.1 | Audit uniqueness: generated `step` (CREATED=0, SUBMITTED=1, FORWARDED=2, APPROVED=3, REJECTED=3) with `UNIQUE(purchase_request_id, step)` (see §7 note). An interim `UNIQUE(request_id, event)` was withdrawn: it allowed both APPROVED and REJECTED on one request. |
+| 1.1 | Session cookies are the only login mechanism. No endpoint issues Sanctum bearer tokens, and `User` does not use `HasApiTokens`, so bearer tokens are never accepted. |
+| 1.1 | Login from an origin not in `SANCTUM_STATEFUL_DOMAINS` is refused with 403 `STATEFUL_ORIGIN_REQUIRED` (no session can exist there). |
+
+## Conventions
+
+- Base path `/api`, JSON only. Timestamps ISO-8601 UTC. Money is a decimal **string** (`"2950.00"`).
+- Success envelope: single resource `{ "data": { … } }`; list `{ "data": [ … ], "meta": { … } }`.
+- Every mutation on a request returns the updated request detail in the caller's role shape.
+- `allowed_actions` is a UI hint computed by the backend; the server enforces every action regardless.
+
+---
+
+## 1. Endpoints
+
+| Group | Method & path | Purpose |
+|---|---|---|
+| Auth | `GET /sanctum/csrf-cookie` | Issue `XSRF-TOKEN` cookie |
+| | `POST /api/login` | Start session |
+| | `POST /api/logout` | End session |
+| | `GET /api/me` | Current user + role |
+| Shared reads | `GET /api/currencies` | Fixed currency list (D4) |
+| | `GET /api/requests` | Role-scoped list |
+| | `GET /api/requests/{id}` | Role-shaped detail (items, history; staff also quotations) |
+| Employee | `POST /api/requests` | Create DRAFT (T0) |
+| | `PUT /api/requests/{id}` | Replace draft content and items |
+| | `POST /api/requests/{id}/submit` | T1 |
+| Procurement | `GET /api/suppliers`, `POST /api/suppliers`, `PATCH /api/suppliers/{id}` | Supplier records |
+| | `POST /api/requests/{id}/quotations` | Record quotation |
+| | `PATCH /api/requests/{id}/quotations/{qid}` | Edit quotation |
+| | `DELETE /api/requests/{id}/quotations/{qid}` | Remove quotation |
+| | `POST /api/requests/{id}/forward` | T2 (atomic) |
+| Manager | `POST /api/requests/{id}/approve` | T3 |
+| | `POST /api/requests/{id}/reject` | T4 |
+
+No endpoint edits/deletes audit entries, deletes drafts, cancels, or sends back.
+
+## 2. Error precedence (logical contract)
+
+When more than one failure condition applies to a call, the response reflects the **first** in this list:
+
+1. 401 — no authenticated session
+2. 403 — the caller's role may never use this endpoint (decided without loading the resource)
+3. 404 — resource does not exist or is not visible to the caller
+4. 422 — malformed input (shape, types, lengths, whitespace-only required text)
+5. 409 — current state or quotation revision conflicts (checked under the row lock)
+6. 422 — data-dependent rules (submission completeness, quotation belongs to request, zero quotations, currency mismatch)
+
+> This describes **which outcome a client observes**, not the order in which framework middleware,
+> form requests or services physically execute. Implementations may evaluate checks in any order
+> as long as the observable result follows this precedence. (Exception: CSRF, see §4 — Laravel
+> verifies it in the session middleware stack, so a 419 can be returned before authentication is considered.)
+
+Visibility: an Employee sees only their own requests (including drafts). Procurement and Managers see every non-DRAFT request.
+
+### 2.1 Auth & shared reads
+
+| Endpoint | Role | Body | Success | Failures |
+|---|---|---|---|---|
+| `GET /sanctum/csrf-cookie` | any | — | 204 + cookie | — |
+| `POST /api/login` | any | `{ email, password }` | 200 `{ data: { id, name, email, role } }`, session regenerated | 422 `VALIDATION_FAILED` (wrong credentials reported on `errors.email`), 429 throttled (5/min per email+IP), 419 CSRF, 403 `STATEFUL_ORIGIN_REQUIRED` |
+| `POST /api/logout` | authenticated | — | 204, session invalidated | 401, 419 |
+| `GET /api/me` | authenticated | — | 200 `{ data: { id, name, email, role } }` | 401 |
+| `GET /api/currencies` | authenticated | — | 200 `{ data: ["EUR","USD","GBP"] }` | 401 |
+| `GET /api/requests?status=&page=` | all | — | 200 role-shaped summaries | 401, 422 `VALIDATION_FAILED` on bad filter |
+| `GET /api/requests/{id}` | all | — | 200 role-shaped detail | 401, 404 |
+
+### 2.2 Employee
+
+| Endpoint | State | Body | Success | Failures |
+|---|---|---|---|---|
+| `POST /api/requests` | → DRAFT | optional, same shape as PUT | 201 Employee detail | 403 `FORBIDDEN_ROLE` (AC0.2), 422 |
+| `PUT /api/requests/{id}` | DRAFT | `{ title, justification, currency, items: [ { description, quantity } ] }` — all keys present, values may be null, `items` fully replaces and may be empty | 200 Employee detail | 403, 404 (not owner / N1), 422, 409 `REQUEST_NOT_DRAFT` |
+| `POST /api/requests/{id}/submit` | DRAFT → SUBMITTED | — | 200 Employee detail | 403, 404, 409 `REQUEST_NOT_DRAFT` (N10, N26), 422 `SUBMISSION_INCOMPLETE` listing every problem (AC1.2) |
+
+### 2.3 Procurement
+
+| Endpoint | State | Body | Success | Failures |
+|---|---|---|---|---|
+| `GET/POST/PATCH /api/suppliers…` | — | `{ name, contact_details? }` | 200/201 supplier | 403, 404, 422 |
+| `POST /api/requests/{id}/quotations` | SUBMITTED | `{ supplier_id, total_amount, currency }` | 201 staff detail, revision +1 | 403, 404, 422, 409 `QUOTATIONS_LOCKED`, 422 `CURRENCY_MISMATCH` |
+| `PATCH …/quotations/{qid}` | SUBMITTED | subset of create | 200 staff detail, revision +1 | as above + 404 if qid not in request |
+| `DELETE …/quotations/{qid}` | SUBMITTED | — | 200 staff detail, revision +1 | 403, 404, 409 |
+| `POST /api/requests/{id}/forward` | SUBMITTED → PENDING_APPROVAL | `{ selected_quotation_id, recommendation_reason, expected_quotation_revision }` | 200 staff detail | 403, 404, 422, 409 `ALREADY_FORWARDED` / `REQUEST_FINAL` / `QUOTATIONS_CHANGED`, 422 `NO_QUOTATIONS` / quotation not in request. Any failure stores nothing. |
+
+### 2.4 Manager
+
+| Endpoint | State | Body | Success | Failures |
+|---|---|---|---|---|
+| `POST /api/requests/{id}/approve` | PENDING_APPROVAL → APPROVED | `{ comment: string\|null }` | 200 staff detail | 403, 404, 422, 409 `NOT_PENDING_APPROVAL` / `ALREADY_DECIDED` |
+| `POST /api/requests/{id}/reject` | PENDING_APPROVAL → REJECTED | `{ reason }` required, non-blank | 200 staff detail | as approve + 422 blank reason |
+
+## 3. Example JSON
+
+### 3.1 Employee views own approved request — full response
+
+`GET /api/requests/100` → 200
+
+```json
+{
+  "data": {
+    "id": 100,
+    "title": "Laptops for new hires",
+    "justification": "Two developers start on 3 November.",
+    "currency": "EUR",
+    "status": "APPROVED",
+    "items": [
+      { "id": 500, "description": "Laptop", "quantity": 2 },
+      { "id": 501, "description": "Docking station", "quantity": 2 }
+    ],
+    "decision": { "outcome": "APPROVED", "note": "OK for Q4", "decided_at": "2026-10-02T09:14:03Z" },
+    "history": [
+      { "event": "CREATED",   "from_status": null,               "to_status": "DRAFT",            "actor_role": "EMPLOYEE",    "occurred_at": "2026-09-28T08:00:00Z", "note": null },
+      { "event": "SUBMITTED", "from_status": "DRAFT",            "to_status": "SUBMITTED",        "actor_role": "EMPLOYEE",    "occurred_at": "2026-09-28T08:20:11Z", "note": null },
+      { "event": "FORWARDED", "from_status": "SUBMITTED",        "to_status": "PENDING_APPROVAL", "actor_role": "PROCUREMENT", "occurred_at": "2026-09-30T13:05:40Z", "note": null },
+      { "event": "APPROVED",  "from_status": "PENDING_APPROVAL", "to_status": "APPROVED",         "actor_role": "MANAGER",     "occurred_at": "2026-10-02T09:14:03Z", "note": "OK for Q4" }
+    ],
+    "allowed_actions": [],
+    "created_at": "2026-09-28T08:00:00Z",
+    "updated_at": "2026-10-02T09:14:03Z"
+  }
+}
+```
+
+Absent by design (not null): `quotations`, `quotation_revision`, `forwarding`, any supplier/amount/reason, `owner`, actor names.
+
+### 3.2 Procurement views SUBMITTED request — full response
+
+`GET /api/requests/100` → 200
+
+```json
+{
+  "data": {
+    "id": 100,
+    "title": "Laptops for new hires",
+    "justification": "Two developers start on 3 November.",
+    "currency": "EUR",
+    "status": "SUBMITTED",
+    "owner": { "id": 1, "name": "Employee E" },
+    "items": [
+      { "id": 500, "description": "Laptop", "quantity": 2 },
+      { "id": 501, "description": "Docking station", "quantity": 2 }
+    ],
+    "quotation_revision": 2,
+    "quotations": [
+      { "id": 700, "supplier_id": 10, "supplier_name": "Supplier A", "total_amount": "3100.00", "currency": "EUR", "updated_at": "2026-09-30T10:01:00Z" },
+      { "id": 701, "supplier_id": 11, "supplier_name": "Supplier B", "total_amount": "2950.00", "currency": "EUR", "updated_at": "2026-09-30T10:07:30Z" }
+    ],
+    "forwarding": null,
+    "decision": null,
+    "history": [
+      { "event": "CREATED",   "from_status": null,    "to_status": "DRAFT",     "actor": { "id": 1, "name": "Employee E", "role": "EMPLOYEE" }, "occurred_at": "2026-09-28T08:00:00Z", "note": null, "forwarding_snapshot": null },
+      { "event": "SUBMITTED", "from_status": "DRAFT", "to_status": "SUBMITTED", "actor": { "id": 1, "name": "Employee E", "role": "EMPLOYEE" }, "occurred_at": "2026-09-28T08:20:11Z", "note": null, "forwarding_snapshot": null }
+    ],
+    "allowed_actions": ["add_quotation", "update_quotation", "delete_quotation", "forward"],
+    "created_at": "2026-09-28T08:00:00Z",
+    "updated_at": "2026-09-30T10:07:30Z"
+  }
+}
+```
+
+### 3.3 Forwarding
+
+Request body:
+
+```json
+{ "selected_quotation_id": 701, "recommendation_reason": "Lowest price, 5-day delivery", "expected_quotation_revision": 2 }
+```
+
+200 — **partial response** (only changed fields shown; the real body is the full staff detail from §3.2):
+
+```json
+{
+  "data": {
+    "id": 100,
+    "status": "PENDING_APPROVAL",
+    "quotation_revision": 2,
+    "forwarding": {
+      "selected_quotation_id": 701,
+      "recommendation_reason": "Lowest price, 5-day delivery",
+      "forwarded_by": { "id": 2, "name": "Procurement P", "role": "PROCUREMENT" },
+      "forwarded_at": "2026-09-30T13:05:40Z"
+    },
+    "allowed_actions": []
+  }
+}
+```
+
+The history gains this entry (shown alone; earlier entries unchanged):
+
+```json
+{
+  "event": "FORWARDED", "from_status": "SUBMITTED", "to_status": "PENDING_APPROVAL",
+  "actor": { "id": 2, "name": "Procurement P", "role": "PROCUREMENT" },
+  "occurred_at": "2026-09-30T13:05:40Z", "note": null,
+  "forwarding_snapshot": {
+    "selected_quotation_id": 701, "supplier_name": "Supplier B", "total_amount": "2950.00",
+    "currency": "EUR", "recommendation_reason": "Lowest price, 5-day delivery", "quotation_revision": 2
+  }
+}
+```
+
+409 stale revision:
+
+```json
+{ "code": "QUOTATIONS_CHANGED", "message": "Quotations changed; review and retry.", "details": { "current_status": "SUBMITTED" } }
+```
+
+### 3.4 Manager views pending request and decides
+
+`GET /api/requests/100` → 200 — **partial response** (same staff shape as §3.2; differing fields shown):
+
+```json
+{
+  "data": {
+    "id": 100,
+    "status": "PENDING_APPROVAL",
+    "forwarding": {
+      "selected_quotation_id": 701,
+      "recommendation_reason": "Lowest price, 5-day delivery",
+      "forwarded_by": { "id": 2, "name": "Procurement P", "role": "PROCUREMENT" },
+      "forwarded_at": "2026-09-30T13:05:40Z"
+    },
+    "decision": null,
+    "allowed_actions": ["approve", "reject"]
+  }
+}
+```
+
+`POST /api/requests/100/approve` `{ "comment": "OK for Q4" }` → 200 — **partial response**:
+
+```json
+{
+  "data": {
+    "id": 100,
+    "status": "APPROVED",
+    "decision": {
+      "outcome": "APPROVED", "note": "OK for Q4",
+      "decided_by": { "id": 3, "name": "Manager M", "role": "MANAGER" },
+      "decided_at": "2026-10-02T09:14:03Z"
+    },
+    "allowed_actions": []
+  }
+}
+```
+
+409 lost race:
+
+```json
+{ "code": "ALREADY_DECIDED", "message": "This request has already been decided by another user. Reload to see the outcome.", "details": { "current_status": "APPROVED" } }
+```
+
+## 4. Error contract
+
+Error envelope (never wrapped in `data`):
+
+```json
+{ "code": "STABLE_CODE", "message": "Safe human-readable text", "errors": { "field": ["…"] }, "details": { "current_status": "…" } }
+```
+
+`errors` only on 422; `details` only on 409. Clients branch on `code`.
+
+| Status | Meaning | Codes |
+|---|---|---|
+| 401 | No valid session | `UNAUTHENTICATED` |
+| 403 | Role may never perform this action; or login from a non-stateful origin | `FORBIDDEN_ROLE`, `STATEFUL_ORIGIN_REQUIRED` |
+| 404 | Does not exist **or** not visible (indistinguishable) | `NOT_FOUND` |
+| 409 | Valid input, but current state/revision forbids it; reload | `REQUEST_NOT_DRAFT`, `QUOTATIONS_LOCKED`, `ALREADY_FORWARDED`, `QUOTATIONS_CHANGED`, `NOT_PENDING_APPROVAL`, `ALREADY_DECIDED`, `REQUEST_FINAL` |
+| 419 | CSRF token missing/expired (Laravel default) | `CSRF_TOKEN_MISMATCH` |
+| 422 | Fixable input problem | `VALIDATION_FAILED`, `SUBMISSION_INCOMPLETE`, `CURRENCY_MISMATCH`, `NO_QUOTATIONS` |
+| 429 | Login throttled | `TOO_MANY_ATTEMPTS` |
+
+419 is Laravel's standard status for `TokenMismatchException`; we keep it rather than inventing a remap.
+Client handling: re-fetch `/sanctum/csrf-cookie` and retry once; if it repeats, treat the session as expired.
+
+Refused attempts are never business-audited (AC5.3).
+
+## 5. Authorization & role-specific shapes
+
+1. `auth:sanctum` → 401.
+2. Role middleware per route group → 403.
+3. Scoped lookup (never bare `find`): Employee `owner_id = me`; staff `status <> DRAFT` → 404.
+4. Form request validation → 422.
+5. Domain action in one transaction: lock row → state check (409) → data rules (422) → write → audit → commit.
+
+State is checked only under the row lock, never in a policy, to avoid time-of-check/time-of-use races.
+Employee resources are explicit allow-lists; employee queries never load quotation data. Next.js never filters fields.
+Authenticated responses are `Cache-Control: no-store, private`.
+
+## 6. Authentication
+
+Sanctum SPA cookie sessions (recommended for the first-party Next.js app). Requires frontend and API on the same
+site; `SANCTUM_STATEFUL_DOMAINS`, `SESSION_DOMAIN`, CORS `supports_credentials`, `credentials: 'include'`.
+CSRF via `XSRF-TOKEN` cookie → `X-XSRF-TOKEN` header; mismatch → **419**.
+
+Unresolved deployment assumptions: hosting domains (same site?), subdomain vs path routing, whether Next.js SSR
+calls the API, session store/lifetime, user provisioning (seeded only in MVP).
+
+## 7. State-changing endpoints → acceptance criteria → audit
+
+**Only five events create business audit entries: CREATED, SUBMITTED, FORWARDED, APPROVED, REJECTED.**
+Draft edits, supplier changes, quotation create/edit/delete, login/logout and refused attempts create none.
+
+| Endpoint | Transition | AC | Audit |
+|---|---|---|---|
+| `POST /api/requests` | → DRAFT | AC0.1, AC0.2 | CREATED |
+| `PUT /api/requests/{id}` | draft edit | AC0.3, AC0.4, AC1.3 | none |
+| `POST /api/requests/{id}/submit` | DRAFT → SUBMITTED | AC1.1, AC1.2 | SUBMITTED |
+| supplier create/edit | — | matrix | none |
+| quotation create/edit/delete | — | AC2.0a–c, AC2.3 | none (revision +1) |
+| `POST …/forward` | SUBMITTED → PENDING_APPROVAL | AC2.1–2.3 | FORWARDED |
+| `POST …/approve` | → APPROVED | AC3.1, AC3.2 | APPROVED |
+| `POST …/reject` | → REJECTED | AC4.1, AC4.2 | REJECTED |
+| login/logout | — | N7 | none |
+
+Each audit entry is written in the same transaction as its state change (AC5.2).
+Primary guard: the row lock plus state check inside the transaction (one transition per state).
+Database backstop: `step` is a stored generated column derived from `event`
+(CREATED=0, SUBMITTED=1, FORWARDED=2, APPROVED=3, REJECTED=3) with `UNIQUE(purchase_request_id, step)`.
+So no event repeats for a request, and a request cannot hold both APPROVED and REJECTED.
+The backstop does **not** enforce event order, `from_status`/`to_status` consistency, or agreement with
+`purchase_requests.status`; those rely on the row lock and the actions.
+
+## 8. Open ambiguities
+
+1. N8/N9 vs N6: staff acting on a DRAFT get 404 (not "Request has not been submitted").
+2. `ALREADY_DECIDED` for decision endpoints vs `REQUEST_FINAL` for other actions on final requests.
+3. N26 resolved as 409 `REQUEST_NOT_DRAFT`.
+4. Whitespace-only approval comment normalised to null.
+5. Wrong password → 422 (keeps 401 meaning "no session").
+6. Concurrent draft edits and concurrent quotation edits are last-write-wins.
+7. Managers see supplier names via quotation snapshots, not the supplier list.
+8. Employee history shows actor role, not name.
+9. Proposed limits: title 200, description 500, justification/reasons 2000, max 50 items, page size 25.

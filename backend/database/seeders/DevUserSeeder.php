@@ -1,0 +1,37 @@
+<?php
+
+namespace Database\Seeders;
+
+use App\Enums\Role;
+use App\Models\User;
+use Illuminate\Database\Seeder;
+use RuntimeException;
+
+/**
+ * Development-only accounts: one per role. Fictional names, reserved .test domain,
+ * and a shared throwaway password. Refuses to run outside local/testing.
+ */
+class DevUserSeeder extends Seeder
+{
+    public const PASSWORD = 'password';
+
+    public function run(): void
+    {
+        if (! app()->environment(['local', 'testing'])) {
+            throw new RuntimeException('DevUserSeeder only runs in the local or testing environment.');
+        }
+
+        $users = [
+            ['name' => 'Dev Employee', 'email' => 'employee@procurement.test', 'role' => Role::Employee],
+            ['name' => 'Dev Procurement', 'email' => 'procurement@procurement.test', 'role' => Role::Procurement],
+            ['name' => 'Dev Manager', 'email' => 'manager@procurement.test', 'role' => Role::Manager],
+        ];
+
+        foreach ($users as $user) {
+            User::query()->updateOrCreate(
+                ['email' => $user['email']],
+                ['name' => $user['name'], 'role' => $user['role'], 'password' => self::PASSWORD],
+            );
+        }
+    }
+}
