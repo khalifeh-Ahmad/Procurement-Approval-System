@@ -1,5 +1,8 @@
 <?php
 
+use App\Exceptions\ApiErrorRenderer;
+use App\Http\Middleware\EnsureRole;
+use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -16,6 +19,12 @@ return Application::configure(basePath: dirname(__DIR__))
         // Sanctum SPA auth: session + CSRF for requests from SANCTUM_STATEFUL_DOMAINS.
         $middleware->statefulApi();
 
+        $middleware->alias(['role' => EnsureRole::class]);
+
+        // Role check (403) runs right after authentication and before route-model binding,
+        // so a wrong role never learns whether a request id exists (API contract §2).
+        $middleware->appendToPriorityList(AuthenticatesRequests::class, EnsureRole::class);
+
         // Authenticated, role-shaped data must never be cached and replayed to another user.
         $middleware->api(append: ['cache.headers:no_store;private']);
 
@@ -26,4 +35,6 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
+
+        $exceptions->render(fn (Throwable $e, Request $request) => (new ApiErrorRenderer)($e, $request));
     })->create();

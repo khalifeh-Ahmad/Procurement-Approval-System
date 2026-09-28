@@ -1,0 +1,71 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\RequestStatus;
+use Database\Factories\PurchaseRequestFactory;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class PurchaseRequest extends Model
+{
+    /** @use HasFactory<PurchaseRequestFactory> */
+    use HasFactory;
+
+    // Nothing is mass-assignable: the domain actions set every column explicitly.
+    protected $guarded = ['*'];
+
+    protected function casts(): array
+    {
+        return [
+            'status' => RequestStatus::class,
+        ];
+    }
+
+    public function owner(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'owner_id');
+    }
+
+    public function items(): HasMany
+    {
+        return $this->hasMany(RequestedItem::class)->orderBy('id');
+    }
+
+    public function auditEntries(): HasMany
+    {
+        return $this->hasMany(AuditEntry::class)->orderBy('id');
+    }
+
+    /**
+     * The single visibility rule (AC6.1, AC6.3, N1, N6):
+     * an Employee sees only their own requests (drafts included);
+     * Procurement and Managers see every request that is not a DRAFT.
+     */
+    public function scopeVisibleTo(Builder $query, User $user): void
+    {
+        if ($user->role->isStaff()) {
+            $query->where('status', '!=', RequestStatus::Draft->value);
+        } else {
+            $query->where('owner_id', $user->id);
+        }
+    }
+
+    /**
+     * {purchaseRequest} route parameters resolve only within the caller's visibility,
+     * so a request the caller may not see is indistinguishable from one that does not exist (404).
+     */
+    public function resolveRouteBinding($value, $field = null): ?Model
+    {
+        $user = request()->user();
+
+        if ($user === null || ! ctype_digit((string) $value)) {
+            return null;
+        }
+
+        return static::query()->visibleTo($user)->whereKey((int) $value)->first();
+    }
+}
