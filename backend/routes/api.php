@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\Auth\SessionController;
 use App\Http\Controllers\PurchaseRequestController;
+use App\Http\Controllers\QuotationController;
+use App\Http\Controllers\SupplierController;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/login', [SessionController::class, 'store'])->middleware('throttle:login');
@@ -20,5 +22,20 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/requests', [PurchaseRequestController::class, 'store']);
         Route::put('/requests/{purchaseRequest}', [PurchaseRequestController::class, 'update']);
         Route::post('/requests/{purchaseRequest}/submit', [PurchaseRequestController::class, 'submit']);
+    });
+
+    // Only Procurement maintains suppliers and quotations. Managers see supplier names only
+    // through quotation snapshots in the request detail (API contract §8.7).
+    Route::middleware('role:PROCUREMENT')->group(function () {
+        Route::get('/suppliers', [SupplierController::class, 'index']);
+        Route::post('/suppliers', [SupplierController::class, 'store']);
+        Route::patch('/suppliers/{supplier}', [SupplierController::class, 'update']);
+
+        // scopeBindings: {quotation} resolves only among {purchaseRequest}'s quotations (404 otherwise).
+        Route::scopeBindings()->group(function () {
+            Route::post('/requests/{purchaseRequest}/quotations', [QuotationController::class, 'store']);
+            Route::patch('/requests/{purchaseRequest}/quotations/{quotation}', [QuotationController::class, 'update']);
+            Route::delete('/requests/{purchaseRequest}/quotations/{quotation}', [QuotationController::class, 'destroy']);
+        });
     });
 });

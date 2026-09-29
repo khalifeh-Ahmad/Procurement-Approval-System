@@ -4,6 +4,8 @@ namespace Tests;
 
 use App\Enums\RequestStatus;
 use App\Models\PurchaseRequest;
+use App\Models\Quotation;
+use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Testing\TestResponse;
@@ -45,6 +47,29 @@ abstract class TestCase extends BaseTestCase
         $request->items()->create(['description' => 'Laptop', 'quantity' => 2]);
 
         return $request;
+    }
+
+    protected function supplier(string $name = 'Supplier A'): Supplier
+    {
+        return Supplier::factory()->create(['name' => $name]);
+    }
+
+    /**
+     * A quotation inserted directly (bypassing the actions and the revision), e.g. to set up a
+     * request that has since been forwarded or decided.
+     */
+    protected function quotationOn(PurchaseRequest $request, Supplier $supplier, string $amount = '3100.00'): Quotation
+    {
+        $quotation = new Quotation;
+        $quotation->forceFill([
+            'purchase_request_id' => $request->id,
+            'supplier_id' => $supplier->id,
+            'supplier_name' => $supplier->name,
+            'total_amount' => $amount,
+            'currency' => $request->currency,
+        ])->save();
+
+        return $quotation;
     }
 
     protected function assertApiError(TestResponse $response, int $status, string $code): TestResponse

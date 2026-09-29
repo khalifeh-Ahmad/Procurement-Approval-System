@@ -1,6 +1,6 @@
 # Procurement & Approval System — Laravel API
 
-Slice 1: session auth, Employee drafts and submission. See `../docs/api-contract.md`.
+Slice 1: session auth, Employee drafts and submission. Slice 2: Procurement suppliers and quotations on SUBMITTED requests (no forwarding yet). See `../docs/api-contract.md`.
 
 ## Local setup
 
@@ -47,7 +47,7 @@ Seeded by `DevUserSeeder` only when `APP_ENV` is `local` or `testing`. Fictional
 | Who may call a route (role → 403) | `routes/api.php` + `app/Http/Middleware/EnsureRole.php` |
 | What a user may see (→ 404) | `PurchaseRequest::scopeVisibleTo()` / `resolveRouteBinding()` |
 | Input shape (→ 422) | `app/Http/Requests/*` |
-| State rules (→ 409), submit completeness (→ 422), audit | `app/Actions/*` (one transaction, row lock) |
+| State rules (→ 409), submit completeness and currency match (→ 422), audit, `quotation_revision` | `app/Actions/*` (one transaction, row lock) |
 | Role-specific response shapes | `app/Http/Resources/Employee/*`, `app/Http/Resources/Staff/*` |
 | Error envelope | `app/Exceptions/ApiErrorRenderer.php` |
 
