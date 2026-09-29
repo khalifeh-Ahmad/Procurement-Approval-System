@@ -38,6 +38,32 @@ class RequestStateConflict extends ApiException
         );
     }
 
+    /** Forwarding is allowed only from SUBMITTED: PENDING_APPROVAL is ALREADY_FORWARDED, APPROVED/REJECTED REQUEST_FINAL. */
+    public static function notForwardable(PurchaseRequest $request): self
+    {
+        if ($request->status->isFinal()) {
+            return self::final($request);
+        }
+
+        return new self(
+            409,
+            'ALREADY_FORWARDED',
+            'This request has already been forwarded.',
+            ['current_status' => $request->status->value],
+        );
+    }
+
+    /** The caller forwarded based on a set of quotations that has since changed (API contract §3.3). */
+    public static function quotationsChanged(PurchaseRequest $request): self
+    {
+        return new self(
+            409,
+            'QUOTATIONS_CHANGED',
+            'Quotations changed; review and retry.',
+            ['current_status' => $request->status->value],
+        );
+    }
+
     public static function final(PurchaseRequest $request): self
     {
         return new self(409, 'REQUEST_FINAL', 'Request is final.', ['current_status' => $request->status->value]);

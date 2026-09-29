@@ -100,7 +100,7 @@ class QuotationTest extends TestCase
 
         $response->assertJsonPath('data.id', $this->request->id)
             ->assertJsonPath('data.status', 'SUBMITTED')
-            ->assertJsonPath('data.allowed_actions', ['add_quotation', 'update_quotation', 'delete_quotation']);
+            ->assertJsonPath('data.allowed_actions', ['add_quotation', 'update_quotation', 'delete_quotation', 'forward']);
 
         $quotation = $response->json('data.quotations.0');
         $this->assertSame(['id', 'supplier_id', 'supplier_name', 'total_amount', 'currency', 'updated_at'], array_keys($quotation));

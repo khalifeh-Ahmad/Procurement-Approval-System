@@ -21,6 +21,9 @@ class AuditEntry extends Model
 
     protected $guarded = ['*'];
 
+    // Staff-only FORWARDED snapshot (AC6.2): never serialised by accident.
+    protected $hidden = ['restricted_details'];
+
     protected function casts(): array
     {
         return [
@@ -29,6 +32,7 @@ class AuditEntry extends Model
             'to_status' => RequestStatus::class,
             'actor_role' => Role::class,
             'occurred_at' => 'datetime',
+            'restricted_details' => 'array',
         ];
     }
 
@@ -45,6 +49,7 @@ class AuditEntry extends Model
         RequestStatus $to,
         User $actor,
         ?string $note = null,
+        ?array $restrictedDetails = null,
     ): self {
         $entry = new self;
         $entry->purchase_request_id = $request->id;
@@ -54,10 +59,14 @@ class AuditEntry extends Model
         $entry->actor_id = $actor->id;
         $entry->actor_role = $actor->role;
         $entry->note = $note;
+        $entry->restricted_details = $restrictedDetails;
         $entry->save();
 
         return $entry;
     }
+
+    /** The only columns an Employee response may be built from (AC6.1, AC6.2). */
+    public const EMPLOYEE_COLUMNS = ['id', 'purchase_request_id', 'event', 'from_status', 'to_status', 'actor_role', 'occurred_at', 'note'];
 
     public function actor(): BelongsTo
     {

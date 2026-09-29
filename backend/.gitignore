@@ -29,3 +29,4 @@ Thumbs.db
 # Local AI agent instruction files
 /CLAUDE.md
 /AGENTS.md
+.env.testing

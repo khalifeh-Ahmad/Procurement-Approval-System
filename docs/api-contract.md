@@ -17,6 +17,11 @@ Source of truth together with MVP requirements (revision 2) and the conceptual d
 | 1.2 | `GET /api/suppliers` takes an optional `search` (case-insensitive substring of the name), combinable with `page` (§2.3). |
 | 1.2 | Quotation create/edit/delete on APPROVED/REJECTED is 409 `REQUEST_FINAL`; PENDING_APPROVAL stays 409 `QUOTATIONS_LOCKED` (§2.3). |
 | 1.2 | Quotation PATCH retakes the `supplier_name` snapshot only when `supplier_id` changes to a different supplier (§2.3). |
+| 1.3 | Forwarding finalised (§2.3, §3.3): input rules, the order of its 409/422 checks, and that it leaves `quotation_revision` unchanged. |
+| 1.3 | A selected quotation that is not one of the request's (including an unknown id) is 422 `VALIDATION_FAILED` on `errors.selected_quotation_id` (§8.10). |
+| 1.3 | `forward` is in `allowed_actions` only for Procurement on a SUBMITTED request with at least one quotation; the server still returns 422 `NO_QUOTATIONS` (§3.2, §8.11). |
+| 1.3 | `forwarding.forwarded_by` / `forwarded_at` are read from the FORWARDED audit entry; the entry's `forwarding_snapshot` is a historical copy (§3.3, §7). |
+| 1.3 | Database backstops for forwarding: the selection must be one of the request's own quotations, and selection + non-blank reason exist exactly in PENDING_APPROVAL/APPROVED/REJECTED (§7). |
 
 ## Conventions
 
@@ -98,7 +103,24 @@ Visibility: an Employee sees only their own requests (including drafts). Procure
 | `POST /api/requests/{id}/quotations` | SUBMITTED | `{ supplier_id, total_amount, currency }` | 201 staff detail, revision +1 | 403, 404, 422, 409 `QUOTATIONS_LOCKED` (PENDING_APPROVAL) / `REQUEST_FINAL` (APPROVED, REJECTED), 422 `CURRENCY_MISMATCH` |
 | `PATCH …/quotations/{qid}` | SUBMITTED | subset of create; `supplier_name` snapshot is retaken only if `supplier_id` changes | 200 staff detail, revision +1 | as above + 404 if qid not in request |
 | `DELETE …/quotations/{qid}` | SUBMITTED | — | 200 staff detail, revision +1 | 403, 404, 409 `QUOTATIONS_LOCKED` / `REQUEST_FINAL` |
-| `POST /api/requests/{id}/forward` | SUBMITTED → PENDING_APPROVAL | `{ selected_quotation_id, recommendation_reason, expected_quotation_revision }` | 200 staff detail | 403, 404, 422, 409 `ALREADY_FORWARDED` / `REQUEST_FINAL` / `QUOTATIONS_CHANGED`, 422 `NO_QUOTATIONS` / quotation not in request. Any failure stores nothing. |
+| `POST /api/requests/{id}/forward` | SUBMITTED → PENDING_APPROVAL | `{ selected_quotation_id, recommendation_reason, expected_quotation_revision }` — see §2.3.1 | 200 staff detail, revision unchanged | 403, 404, 422 `VALIDATION_FAILED` (shape), 409 `ALREADY_FORWARDED` (PENDING_APPROVAL) / `REQUEST_FINAL` (APPROVED, REJECTED) / `QUOTATIONS_CHANGED`, 422 `NO_QUOTATIONS` / `VALIDATION_FAILED` (quotation not in request). Any failure stores nothing. |
+
+#### 2.3.1 Forwarding rules
+
+Input (422 `VALIDATION_FAILED`, before the resource state is considered):
+
+- `selected_quotation_id`: required integer ≥ 1.
+- `recommendation_reason`: required string, at most 2000 characters, trimmed; empty or whitespace-only is refused.
+- `expected_quotation_revision`: required integer ≥ 0 — the `quotation_revision` the caller last saw.
+
+Under the request row lock, in this order (first failure wins):
+
+1. Status not SUBMITTED → 409 `ALREADY_FORWARDED` (PENDING_APPROVAL) or `REQUEST_FINAL` (APPROVED, REJECTED). The state conflict wins over a stale revision.
+2. `expected_quotation_revision` ≠ current `quotation_revision` → 409 `QUOTATIONS_CHANGED`.
+3. The request has no quotations → 422 `NO_QUOTATIONS` (`errors.selected_quotation_id`).
+4. `selected_quotation_id` is not one of this request's quotations (another request's, or unknown) → 422 `VALIDATION_FAILED`, `errors.selected_quotation_id: ["The selected quotation does not belong to this request."]`.
+
+On success, in the same transaction: the selection and the reason are stored, status becomes PENDING_APPROVAL, and exactly one FORWARDED audit entry is written with its snapshot. `quotation_revision` is not changed. Afterwards quotation create/edit/delete are 409 `QUOTATIONS_LOCKED`.
 
 ### 2.4 Manager
 
@@ -176,6 +198,9 @@ Absent by design (not null): `quotations`, `quotation_revision`, `forwarding`, a
 }
 ```
 
+`forward` appears only while the request has at least one quotation; with none, `allowed_actions` is
+`["add_quotation", "update_quotation", "delete_quotation"]`. Managers get `[]` on a SUBMITTED request.
+
 ### 3.3 Forwarding
 
 Request body:
@@ -217,10 +242,28 @@ The history gains this entry (shown alone; earlier entries unchanged):
 }
 ```
 
+`forwarded_by` and `forwarded_at` are the actor and time of the FORWARDED audit entry. The
+`forwarding_snapshot` is a copy taken at forwarding time: later supplier renames or quotation changes
+do not alter it. Every other history entry has `"forwarding_snapshot": null`. Neither `forwarding` nor
+`forwarding_snapshot` ever appears in an Employee response; the Employee sees the FORWARDED entry as
+`{ event, from_status, to_status, actor_role, occurred_at, note }` only (§3.1).
+
 409 stale revision:
 
 ```json
 { "code": "QUOTATIONS_CHANGED", "message": "Quotations changed; review and retry.", "details": { "current_status": "SUBMITTED" } }
+```
+
+409 second forward:
+
+```json
+{ "code": "ALREADY_FORWARDED", "message": "This request has already been forwarded.", "details": { "current_status": "PENDING_APPROVAL" } }
+```
+
+422 selected quotation not in the request:
+
+```json
+{ "code": "VALIDATION_FAILED", "message": "The given data was invalid.", "errors": { "selected_quotation_id": ["The selected quotation does not belong to this request."] } }
 ```
 
 ### 3.4 Manager views pending request and decides
@@ -301,7 +344,9 @@ Refused attempts are never business-audited (AC5.3).
 5. Domain action in one transaction: lock row → state check (409) → data rules (422) → write → audit → commit.
 
 State is checked only under the row lock, never in a policy, to avoid time-of-check/time-of-use races.
-Employee resources are explicit allow-lists; employee queries never load quotation data. Next.js never filters fields.
+Employee resources are explicit allow-lists; employee queries never load quotation data, and select only
+employee-safe columns of `purchase_requests` and `audit_entries` (never `selected_quotation_id`,
+`recommendation_reason` or the audit snapshot). Next.js never filters fields.
 Authenticated responses are `Cache-Control: no-store, private`.
 
 ## 6. Authentication
@@ -338,6 +383,16 @@ So no event repeats for a request, and a request cannot hold both APPROVED and R
 The backstop does **not** enforce event order, `from_status`/`to_status` consistency, or agreement with
 `purchase_requests.status`; those rely on the row lock and the actions.
 
+Forwarding backstops (MySQL):
+
+- The FORWARDED entry, and only it, carries the staff-only snapshot (`restricted_details`: selected quotation id,
+  supplier name, amount, currency, recommendation reason, quotation revision) — a CHECK requires it there and forbids it elsewhere.
+- `purchase_requests(selected_quotation_id, id)` references `quotations(id, purchase_request_id)`, so the selection is
+  always one of the request's own quotations, and a selected quotation cannot be deleted or moved.
+- A CHECK ties the columns to the status: DRAFT/SUBMITTED have no selection and no reason; PENDING_APPROVAL/APPROVED/REJECTED
+  have both, with a reason containing a non-whitespace character. It is written so that no forbidden row can evaluate to
+  SQL UNKNOWN (which MySQL would accept). It does not enforce transitions, e.g. which status may follow which.
+
 ## 8. Open ambiguities
 
 1. N8/N9 vs N6: staff acting on a DRAFT get 404 (not "Request has not been submitted").
@@ -349,3 +404,6 @@ The backstop does **not** enforce event order, `from_status`/`to_status` consist
 7. Managers see supplier names via quotation snapshots, not the supplier list.
 8. Employee history shows actor role, not name.
 9. Proposed limits: title 200, description 500, justification/reasons 2000, max 50 items, page size 25.
+10. Resolved: a selected quotation that is not the request's (or does not exist) is 422 `VALIDATION_FAILED` on `selected_quotation_id`; no separate code.
+11. Resolved: `forward` is advertised only with at least one quotation. `update_quotation`/`delete_quotation` are still advertised on a SUBMITTED request with none (unchanged; open for review).
+12. Resolved: forwarding does not change `quotation_revision`; the snapshot records the revision that was forwarded.

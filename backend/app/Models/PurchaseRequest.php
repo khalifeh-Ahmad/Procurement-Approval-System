@@ -18,13 +18,23 @@ class PurchaseRequest extends Model
     // Nothing is mass-assignable: the domain actions set every column explicitly.
     protected $guarded = ['*'];
 
+    // Staff-only forwarding data (AC6.2): never serialised by accident.
+    protected $hidden = ['selected_quotation_id', 'recommendation_reason'];
+
     protected function casts(): array
     {
         return [
             'status' => RequestStatus::class,
             'quotation_revision' => 'integer',
+            'selected_quotation_id' => 'integer',
         ];
     }
+
+    /**
+     * The only columns Employee reads select (AC6.2): never the selection or recommendation reason.
+     * With Model::shouldBeStrict, touching any other attribute on an Employee read throws.
+     */
+    public const EMPLOYEE_COLUMNS = ['id', 'owner_id', 'title', 'justification', 'currency', 'status', 'created_at', 'updated_at'];
 
     public function owner(): BelongsTo
     {
@@ -73,7 +83,11 @@ class PurchaseRequest extends Model
             return null;
         }
 
-        return static::query()->visibleTo($user)->whereKey((int) $value)->first();
+        return static::query()
+            ->visibleTo($user)
+            ->when(! $user->role->isStaff(), fn ($query) => $query->select(self::EMPLOYEE_COLUMNS))
+            ->whereKey((int) $value)
+            ->first();
     }
 
     /**

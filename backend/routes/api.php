@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Auth\SessionController;
+use App\Http\Controllers\ForwardController;
 use App\Http\Controllers\PurchaseRequestController;
 use App\Http\Controllers\QuotationController;
 use App\Http\Controllers\SupplierController;
@@ -37,5 +38,7 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::patch('/requests/{purchaseRequest}/quotations/{quotation}', [QuotationController::class, 'update']);
             Route::delete('/requests/{purchaseRequest}/quotations/{quotation}', [QuotationController::class, 'destroy']);
         });
+
+        Route::post('/requests/{purchaseRequest}/forward', ForwardController::class);
     });
 });

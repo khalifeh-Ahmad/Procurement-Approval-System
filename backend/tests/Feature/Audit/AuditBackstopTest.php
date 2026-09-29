@@ -40,6 +40,8 @@ class AuditBackstopTest extends TestCase
             'actor_id' => $actor->id,
             'actor_role' => $actor->role->value,
             'occurred_at' => now(),
+            // The database requires a snapshot on exactly the FORWARDED entries.
+            'restricted_details' => $event === 'FORWARDED' ? json_encode(['supplier_name' => 'Supplier A']) : null,
         ] + $extra);
     }
 
