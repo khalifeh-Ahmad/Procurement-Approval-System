@@ -73,7 +73,7 @@ class PurchaseRequestController extends Controller
     private function detail(PurchaseRequest $purchaseRequest, User $viewer): JsonResource
     {
         if ($viewer->role->isStaff()) {
-            return new StaffRequestDetail($purchaseRequest->load(['owner', 'items', 'auditEntries.actor']));
+            return StaffRequestDetail::for($purchaseRequest);
         }
 
         // Employee path loads only employee-safe relations.

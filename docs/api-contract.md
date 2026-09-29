@@ -13,10 +13,14 @@ Source of truth together with MVP requirements (revision 2) and the conceptual d
 | 1.1 | Audit uniqueness: generated `step` (CREATED=0, SUBMITTED=1, FORWARDED=2, APPROVED=3, REJECTED=3) with `UNIQUE(purchase_request_id, step)` (see §7 note). An interim `UNIQUE(request_id, event)` was withdrawn: it allowed both APPROVED and REJECTED on one request. |
 | 1.1 | Session cookies are the only login mechanism. No endpoint issues Sanctum bearer tokens, and `User` does not use `HasApiTokens`, so bearer tokens are never accepted. |
 | 1.1 | Login from an origin not in `SANCTUM_STATEFUL_DOMAINS` is refused with 403 `STATEFUL_ORIGIN_REQUIRED` (no session can exist there). |
+| 1.2 | Money input must be a decimal string too; a JSON number `total_amount` is 422 `VALIDATION_FAILED` (Conventions). |
+| 1.2 | `GET /api/suppliers` takes an optional `search` (case-insensitive substring of the name), combinable with `page` (§2.3). |
+| 1.2 | Quotation create/edit/delete on APPROVED/REJECTED is 409 `REQUEST_FINAL`; PENDING_APPROVAL stays 409 `QUOTATIONS_LOCKED` (§2.3). |
+| 1.2 | Quotation PATCH retakes the `supplier_name` snapshot only when `supplier_id` changes to a different supplier (§2.3). |
 
 ## Conventions
 
-- Base path `/api`, JSON only. Timestamps ISO-8601 UTC. Money is a decimal **string** (`"2950.00"`).
+- Base path `/api`, JSON only. Timestamps ISO-8601 UTC. Money is a decimal **string** (`"2950.00"`) in requests and responses; input may have up to 2 decimals (`"7"`, `"7.5"`), responses always have 2. JSON numbers are refused (422).
 - Success envelope: single resource `{ "data": { … } }`; list `{ "data": [ … ], "meta": { … } }`.
 - Every mutation on a request returns the updated request detail in the caller's role shape.
 - `allowed_actions` is a UI hint computed by the backend; the server enforces every action regardless.
@@ -89,10 +93,11 @@ Visibility: an Employee sees only their own requests (including drafts). Procure
 
 | Endpoint | State | Body | Success | Failures |
 |---|---|---|---|---|
-| `GET/POST/PATCH /api/suppliers…` | — | `{ name, contact_details? }` | 200/201 supplier | 403, 404, 422 |
-| `POST /api/requests/{id}/quotations` | SUBMITTED | `{ supplier_id, total_amount, currency }` | 201 staff detail, revision +1 | 403, 404, 422, 409 `QUOTATIONS_LOCKED`, 422 `CURRENCY_MISMATCH` |
-| `PATCH …/quotations/{qid}` | SUBMITTED | subset of create | 200 staff detail, revision +1 | as above + 404 if qid not in request |
-| `DELETE …/quotations/{qid}` | SUBMITTED | — | 200 staff detail, revision +1 | 403, 404, 409 |
+| `GET /api/suppliers?search=&page=` | — | — | 200 suppliers ordered by name, paginated; `search` filters to names containing it (case-insensitive, `%`/`_` literal; blank = no filter) | 403, 422 `VALIDATION_FAILED` on bad `search`/`page` |
+| `POST/PATCH /api/suppliers…` | — | `{ name, contact_details? }` | 200/201 supplier | 403, 404, 422 |
+| `POST /api/requests/{id}/quotations` | SUBMITTED | `{ supplier_id, total_amount, currency }` | 201 staff detail, revision +1 | 403, 404, 422, 409 `QUOTATIONS_LOCKED` (PENDING_APPROVAL) / `REQUEST_FINAL` (APPROVED, REJECTED), 422 `CURRENCY_MISMATCH` |
+| `PATCH …/quotations/{qid}` | SUBMITTED | subset of create; `supplier_name` snapshot is retaken only if `supplier_id` changes | 200 staff detail, revision +1 | as above + 404 if qid not in request |
+| `DELETE …/quotations/{qid}` | SUBMITTED | — | 200 staff detail, revision +1 | 403, 404, 409 `QUOTATIONS_LOCKED` / `REQUEST_FINAL` |
 | `POST /api/requests/{id}/forward` | SUBMITTED → PENDING_APPROVAL | `{ selected_quotation_id, recommendation_reason, expected_quotation_revision }` | 200 staff detail | 403, 404, 422, 409 `ALREADY_FORWARDED` / `REQUEST_FINAL` / `QUOTATIONS_CHANGED`, 422 `NO_QUOTATIONS` / quotation not in request. Any failure stores nothing. |
 
 ### 2.4 Manager

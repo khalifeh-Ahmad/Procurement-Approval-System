@@ -22,6 +22,7 @@ class PurchaseRequest extends Model
     {
         return [
             'status' => RequestStatus::class,
+            'quotation_revision' => 'integer',
         ];
     }
 
@@ -33,6 +34,12 @@ class PurchaseRequest extends Model
     public function items(): HasMany
     {
         return $this->hasMany(RequestedItem::class)->orderBy('id');
+    }
+
+    /** Staff-only data: employee code paths never load this relation (AC6.2). */
+    public function quotations(): HasMany
+    {
+        return $this->hasMany(Quotation::class)->orderBy('id');
     }
 
     public function auditEntries(): HasMany
@@ -67,5 +74,14 @@ class PurchaseRequest extends Model
         }
 
         return static::query()->visibleTo($user)->whereKey((int) $value)->first();
+    }
+
+    /**
+     * Scoped child bindings ({quotation}): only this request's quotations resolve, so a quotation
+     * of another request is a 404. Non-numeric ids are a 404 too.
+     */
+    public function resolveChildRouteBinding($childType, $value, $field): ?Model
+    {
+        return ctype_digit((string) $value) ? parent::resolveChildRouteBinding($childType, (int) $value, $field) : null;
     }
 }

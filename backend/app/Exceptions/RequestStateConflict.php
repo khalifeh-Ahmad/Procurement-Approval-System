@@ -19,4 +19,27 @@ class RequestStateConflict extends ApiException
             ['current_status' => $request->status->value],
         );
     }
+
+    /**
+     * Quotations may be changed only while the request is SUBMITTED. PENDING_APPROVAL is
+     * QUOTATIONS_LOCKED; APPROVED/REJECTED is REQUEST_FINAL (API contract §4, §8.2).
+     */
+    public static function quotationsLocked(PurchaseRequest $request): self
+    {
+        if ($request->status->isFinal()) {
+            return self::final($request);
+        }
+
+        return new self(
+            409,
+            'QUOTATIONS_LOCKED',
+            'Quotations are locked because the request has been forwarded.',
+            ['current_status' => $request->status->value],
+        );
+    }
+
+    public static function final(PurchaseRequest $request): self
+    {
+        return new self(409, 'REQUEST_FINAL', 'Request is final.', ['current_status' => $request->status->value]);
+    }
 }
