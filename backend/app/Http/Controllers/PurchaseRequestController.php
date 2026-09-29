@@ -11,6 +11,7 @@ use App\Http\Resources\Employee\EmployeeRequestDetail;
 use App\Http\Resources\Employee\EmployeeRequestSummary;
 use App\Http\Resources\Staff\StaffRequestDetail;
 use App\Http\Resources\Staff\StaffRequestSummary;
+use App\Models\AuditEntry;
 use App\Models\PurchaseRequest;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -35,7 +36,11 @@ class PurchaseRequestController extends Controller
         $page = PurchaseRequest::query()
             ->visibleTo($user)
             ->when($request->validated('status'), fn ($query, $status) => $query->where('status', $status))
-            ->when($user->role->isStaff(), fn ($query) => $query->with('owner'))
+            ->when(
+                $user->role->isStaff(),
+                fn ($query) => $query->with('owner'),
+                fn ($query) => $query->select(PurchaseRequest::EMPLOYEE_COLUMNS),
+            )
             ->orderByDesc('id')
             ->paginate(config('procurement.limits.page_size'));
 
@@ -76,7 +81,10 @@ class PurchaseRequestController extends Controller
             return StaffRequestDetail::for($purchaseRequest);
         }
 
-        // Employee path loads only employee-safe relations.
-        return new EmployeeRequestDetail($purchaseRequest->load(['items', 'auditEntries']));
+        // Employee path loads only employee-safe relations and audit columns (never restricted_details).
+        return new EmployeeRequestDetail($purchaseRequest->load([
+            'items',
+            'auditEntries' => fn ($query) => $query->select(AuditEntry::EMPLOYEE_COLUMNS),
+        ]));
     }
 }

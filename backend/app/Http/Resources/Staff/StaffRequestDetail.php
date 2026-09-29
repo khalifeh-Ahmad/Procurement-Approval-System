@@ -12,8 +12,8 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * Procurement/Manager request detail (AC6.3). Contains only data that exists yet;
- * the forwarding slice adds forwarding and the history forwarding_snapshot.
+ * Procurement/Manager request detail (AC6.3). `forwarding` and each history entry's
+ * `forwarding_snapshot` are staff-only (AC6.2).
  *
  * @mixin PurchaseRequest
  */
@@ -32,6 +32,7 @@ class StaffRequestDetail extends JsonResource
         $decision = $this->auditEntries->first(
             fn ($entry) => in_array($entry->event, [AuditEvent::Approved, AuditEvent::Rejected], true)
         );
+        $forwarded = $this->auditEntries->first(fn ($entry) => $entry->event === AuditEvent::Forwarded);
 
         return [
             'id' => $this->id,
@@ -43,6 +44,13 @@ class StaffRequestDetail extends JsonResource
             'items' => ItemResource::collection($this->items),
             'quotation_revision' => $this->quotation_revision,
             'quotations' => QuotationResource::collection($this->quotations),
+            // Who forwarded and when come from the FORWARDED audit entry, the single record of it.
+            'forwarding' => $this->selected_quotation_id === null ? null : [
+                'selected_quotation_id' => $this->selected_quotation_id,
+                'recommendation_reason' => $this->recommendation_reason,
+                'forwarded_by' => $forwarded === null ? null : $this->actorOf($forwarded),
+                'forwarded_at' => $this->iso($forwarded?->occurred_at),
+            ],
             'decision' => $decision === null ? null : [
                 'outcome' => $decision->to_status->value,
                 'note' => $decision->note,
@@ -56,6 +64,7 @@ class StaffRequestDetail extends JsonResource
                 'actor' => $this->actorOf($entry),
                 'occurred_at' => $this->iso($entry->occurred_at),
                 'note' => $entry->note,
+                'forwarding_snapshot' => $this->snapshotOf($entry),
             ])->all(),
             'allowed_actions' => $this->allowedActions($request),
             'created_at' => $this->iso($this->created_at),
@@ -63,14 +72,37 @@ class StaffRequestDetail extends JsonResource
         ];
     }
 
-    /** UI hint only; the server enforces every action. Forward and decisions arrive in later slices. */
+    /** UI hint only; the server enforces every action. Manager decisions arrive in a later slice. */
     private function allowedActions(Request $request): array
     {
         if ($request->user()?->role === Role::Procurement && $this->status === RequestStatus::Submitted) {
-            return ['add_quotation', 'update_quotation', 'delete_quotation'];
+            // Forward is offered only once there is a quotation to select; the action still
+            // refuses a forward without one (422 NO_QUOTATIONS).
+            return $this->quotations->isEmpty()
+                ? ['add_quotation', 'update_quotation', 'delete_quotation']
+                : ['add_quotation', 'update_quotation', 'delete_quotation', 'forward'];
         }
 
         return [];
+    }
+
+    /** Fixed key order (MySQL JSON does not keep it); null for every event but FORWARDED. */
+    private function snapshotOf($entry): ?array
+    {
+        $details = $entry->restricted_details;
+
+        if ($details === null) {
+            return null;
+        }
+
+        return [
+            'selected_quotation_id' => $details['selected_quotation_id'],
+            'supplier_name' => $details['supplier_name'],
+            'total_amount' => $details['total_amount'],
+            'currency' => $details['currency'],
+            'recommendation_reason' => $details['recommendation_reason'],
+            'quotation_revision' => $details['quotation_revision'],
+        ];
     }
 
     private function actorOf($entry): array

@@ -7,11 +7,23 @@ use App\Models\PurchaseRequest;
 use App\Models\Quotation;
 use App\Models\Supplier;
 use App\Models\User;
+use App\Support\TestDatabaseGuard;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Testing\TestResponse;
 
 abstract class TestCase extends BaseTestCase
 {
+    /**
+     * Runs before any trait (RefreshDatabase, DatabaseTruncation) migrates or truncates: the whole
+     * suite refuses to start unless it is connected to procurement_test as procurement_test.
+     */
+    protected function refreshApplication()
+    {
+        parent::refreshApplication();
+
+        TestDatabaseGuard::assertSafe();
+    }
+
     protected function employee(): User
     {
         return User::factory()->employee()->create();
@@ -40,11 +52,27 @@ abstract class TestCase extends BaseTestCase
         return $request;
     }
 
+    /**
+     * A request in $status, created directly (bypassing the actions and the audit log). A request
+     * past SUBMITTED gets what the database requires of it (purchase_requests_forwarding_state):
+     * one quotation, selected, with a recommendation reason, written together as ForwardRequest does.
+     */
     protected function requestIn(RequestStatus $status, ?User $owner = null): PurchaseRequest
     {
-        $request = PurchaseRequest::factory()->complete()->status($status)
+        $forwarded = in_array($status, [RequestStatus::PendingApproval, RequestStatus::Approved, RequestStatus::Rejected], true);
+
+        $request = PurchaseRequest::factory()->complete()->status($forwarded ? RequestStatus::Submitted : $status)
             ->for($owner ?? $this->employee(), 'owner')->create();
         $request->items()->create(['description' => 'Laptop', 'quantity' => 2]);
+
+        if ($forwarded) {
+            $selected = $this->quotationOn($request, $this->supplier('Fixture Supplier'));
+            $request->forceFill([
+                'status' => $status,
+                'selected_quotation_id' => $selected->id,
+                'recommendation_reason' => 'Fixture recommendation',
+            ])->save();
+        }
 
         return $request;
     }

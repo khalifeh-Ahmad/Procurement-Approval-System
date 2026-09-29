@@ -28,7 +28,8 @@ jobs:
         image: mysql:8.4
         env:
           MYSQL_DATABASE: procurement_test
-          MYSQL_USER: procurement
+          # The image grants this user privileges on MYSQL_DATABASE only, as the test guard requires.
+          MYSQL_USER: procurement_test
           MYSQL_PASSWORD: ci-only-password
           MYSQL_RANDOM_ROOT_PASSWORD: "yes"
         ports:
@@ -48,7 +49,7 @@ jobs:
       DB_HOST: 127.0.0.1
       DB_PORT: 3306
       DB_DATABASE: procurement_test
-      DB_USERNAME: procurement
+      DB_USERNAME: procurement_test
       DB_PASSWORD: ci-only-password
 
     steps:

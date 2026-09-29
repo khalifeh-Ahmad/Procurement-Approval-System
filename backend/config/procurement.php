@@ -11,6 +11,7 @@ return [
         'justification' => 2000,
         'item_description' => 500,
         'items' => 50,
+        'recommendation_reason' => 2000,
         // Not in the contract: supplier limits follow the title/justification limits.
         'supplier_name' => 200,
         'contact_details' => 2000,

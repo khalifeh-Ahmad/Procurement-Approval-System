@@ -6,6 +6,7 @@ use App\Enums\AuditEvent;
 use App\Enums\RequestStatus;
 use App\Models\AuditEntry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
@@ -101,6 +102,53 @@ class EmployeeConfidentialityTest extends TestCase
             foreach (['Confidential Supplier Ltd', '4321.98', '4321.99'] as $secret) {
                 $this->assertStringNotContainsString($secret, $response->getContent());
             }
+        }
+    }
+
+    public function test_after_forwarding_the_employee_sees_only_the_status_event(): void
+    {
+        $owner = $this->employee();
+        $request = $this->requestIn(RequestStatus::Submitted, $owner);
+        AuditEntry::record($request, AuditEvent::Created, null, RequestStatus::Draft, $owner);
+        AuditEntry::record($request, AuditEvent::Submitted, RequestStatus::Draft, RequestStatus::Submitted, $owner);
+
+        $procurement = $this->procurement();
+        $id = $this->actingAs($procurement)->postJson("/api/requests/{$request->id}/quotations", [
+            'supplier_id' => $this->supplier('Confidential Supplier Ltd')->id, 'total_amount' => '4321.99', 'currency' => 'EUR',
+        ])->assertCreated()->json('data.quotations.0.id');
+        $this->actingAs($procurement)->postJson("/api/requests/{$request->id}/forward", [
+            'selected_quotation_id' => $id, 'recommendation_reason' => 'Secret recommendation text', 'expected_quotation_revision' => 1,
+        ])->assertOk();
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $detail = $this->actingAs($owner)->getJson("/api/requests/{$request->id}")->assertOk();
+        $list = $this->actingAs($owner)->getJson('/api/requests')->assertOk();
+        $queries = implode("\n", array_column(DB::getQueryLog(), 'query'));
+        DB::disableQueryLog();
+
+        $this->assertSame('PENDING_APPROVAL', $detail->json('data.status'));
+        $this->assertSame(
+            ['id', 'title', 'justification', 'currency', 'status', 'items', 'decision', 'history', 'allowed_actions', 'created_at', 'updated_at'],
+            array_keys($detail->json('data')),
+        );
+        $this->assertSame(
+            ['event' => 'FORWARDED', 'from_status' => 'SUBMITTED', 'to_status' => 'PENDING_APPROVAL', 'actor_role' => 'PROCUREMENT', 'occurred_at' => $detail->json('data.history.2.occurred_at'), 'note' => null],
+            $detail->json('data.history.2'),
+        );
+        $this->assertSame(['id', 'title', 'status', 'currency', 'created_at', 'updated_at'], array_keys($list->json('data.0')));
+
+        foreach ([$detail, $list] as $response) {
+            $this->assertSame([], array_values(array_intersect(self::FORBIDDEN, $this->allKeys($response->json()))));
+            foreach (['Confidential Supplier Ltd', '4321.99', 'Secret recommendation text'] as $secret) {
+                $this->assertStringNotContainsString($secret, $response->getContent());
+            }
+        }
+
+        // The Employee reads never select the staff-only columns, nor load quotations.
+        $this->assertDoesNotMatchRegularExpression('/select \* from `(purchase_requests|audit_entries)`/', $queries);
+        foreach (['restricted_details', 'recommendation_reason', 'selected_quotation_id', '`quotations`'] as $column) {
+            $this->assertStringNotContainsString($column, $queries);
         }
     }
 
