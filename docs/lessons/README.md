@@ -43,6 +43,6 @@
 
 ## قرارات مفتوحة تتكرر عبر الدروس
 
-1. ⚠️ `GET /api/currencies` موجود في العقد (§1 و §2.1) لكن **لا يوجد له route**. قائمة العملات في `config/procurement.php` فقط.
+1. ✅ `GET /api/currencies` (العقد §1 و §2.1) أُضيف له route على الفرع `feature/slice-5-employee-frontend`، لأن الواجهة تحتاج القائمة ولا يجوز أن تنسخها. المصدر ما زال `config/procurement.php`.
 2. ⚠️ رمز الخطأ للطلب النهائي غير موحّد: تعديل المسودة أو الـ submit على طلب APPROVED/REJECTED يعيد `REQUEST_NOT_DRAFT` مع الرسالة "Request is final."، بينما عمليات الـ quotations تعيد `REQUEST_FINAL`.
 3. ⚠️ لا يوجد اختبار تزامن حقيقي (اتصالان متوازيان بقاعدة البيانات). التفاصيل في الدرس 6 والدرس 8. على فرع الـ forward صار هناك اختبار باتصالين حقيقيين (lock wait)، لكن ليس forwardين متوازيين فعلاً (الدرس 9).
