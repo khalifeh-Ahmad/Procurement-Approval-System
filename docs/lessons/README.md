@@ -4,7 +4,9 @@
 الشرح مبني على **الكود الحالي في `main`** (بعد دمج Slice 1 و Slice 2) وعلى `docs/api-contract.md` (v1.2).
 أي شيء مُصمَّم في العقد لكنه غير منفَّذ (forward و approve و reject و `GET /api/currencies`) موسوم بوضوح بـ 📐.
 
-الدرسان 9 و 10 يشرحان الفرع `feature/slice-3-forwarding` (العقد v1.3، غير مدموج بعد). عليه صار الـ forward ✅، فعلامة 📐 على الـ forward في الدروس 0–8 تخصّ `main` فقط.
+الدرسان 9 و 10 يشرحان الـ forwarding وعزل قاعدة الاختبار (العقد v1.3)، وقد دُمجا في `main` (PR #3). علامة 📐 على الـ forward في الدروس 0–8 قديمة: الـ forward صار ✅.
+
+الدرس 11 يشرح الفرع `feature/slice-4-manager-decisions` (العقد v1.4، غير مدموج بعد). عليه صار الـ approve والـ reject ✅، فعلامة 📐 عليهما في الدروس 0–9 لم تعد صحيحة على هذا الفرع.
 
 ## ترتيب القراءة
 
@@ -21,6 +23,7 @@
 | 8 | [08-quality-and-ci.md](08-quality-and-ci.md) | ما تثبته اختبارات MySQL وما لا تثبته، GitHub Actions، ومتطلبات الـ CD لاحقاً |
 | 9 | [09-forwarding.md](09-forwarding.md) | الـ forward: الاختيار والسبب، الـ snapshot، الـ lock والـ revision، CHECK باتجاهين وفخ الـ NULL |
 | 10 | [10-test-database-isolation.md](10-test-database-isolation.md) | حادثة مسح قاعدة التطوير، ولماذا لا يكفي `--env=testing`، وعزل قاعدة الاختبار بطبقات تفشل مغلقة |
+| 11 | [11-manager-decisions.md](11-manager-decisions.md) | قرار المدير: approve/reject، `ALREADY_DECIDED`، الملاحظة المرئية للموظف، CHECK شكل القرار |
 
 ## بنية كل درس
 

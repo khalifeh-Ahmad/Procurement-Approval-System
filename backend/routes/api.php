@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Auth\SessionController;
+use App\Http\Controllers\DecisionController;
 use App\Http\Controllers\ForwardController;
 use App\Http\Controllers\PurchaseRequestController;
 use App\Http\Controllers\QuotationController;
@@ -40,5 +41,11 @@ Route::middleware('auth:sanctum')->group(function () {
         });
 
         Route::post('/requests/{purchaseRequest}/forward', ForwardController::class);
+    });
+
+    // Only Managers decide. One decision level: approve or reject a PENDING_APPROVAL request.
+    Route::middleware('role:MANAGER')->group(function () {
+        Route::post('/requests/{purchaseRequest}/approve', [DecisionController::class, 'approve']);
+        Route::post('/requests/{purchaseRequest}/reject', [DecisionController::class, 'reject']);
     });
 });

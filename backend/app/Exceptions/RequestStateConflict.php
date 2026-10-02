@@ -64,6 +64,29 @@ class RequestStateConflict extends ApiException
         );
     }
 
+    /**
+     * A decision is allowed only from PENDING_APPROVAL: APPROVED/REJECTED is ALREADY_DECIDED
+     * (API contract §3.4, §8.2), SUBMITTED is NOT_PENDING_APPROVAL. Staff never see drafts (404).
+     */
+    public static function notDecidable(PurchaseRequest $request): self
+    {
+        if ($request->status->isFinal()) {
+            return new self(
+                409,
+                'ALREADY_DECIDED',
+                'This request has already been decided by another user. Reload to see the outcome.',
+                ['current_status' => $request->status->value],
+            );
+        }
+
+        return new self(
+            409,
+            'NOT_PENDING_APPROVAL',
+            'This request is not awaiting approval.',
+            ['current_status' => $request->status->value],
+        );
+    }
+
     public static function final(PurchaseRequest $request): self
     {
         return new self(409, 'REQUEST_FINAL', 'Request is final.', ['current_status' => $request->status->value]);

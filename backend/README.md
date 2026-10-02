@@ -1,6 +1,6 @@
 # Procurement & Approval System — Laravel API
 
-Slice 1: session auth, Employee drafts and submission. Slice 2: Procurement suppliers and quotations on SUBMITTED requests. Slice 3: forwarding to the Manager (no Manager decisions yet). See `../docs/api-contract.md`.
+Slice 1: session auth, Employee drafts and submission. Slice 2: Procurement suppliers and quotations on SUBMITTED requests. Slice 3: forwarding to the Manager. Slice 4: Manager approve/reject (one decision level). See `../docs/api-contract.md`.
 
 ## Local setup
 

@@ -42,6 +42,8 @@ class AuditBackstopTest extends TestCase
             'occurred_at' => now(),
             // The database requires a snapshot on exactly the FORWARDED entries.
             'restricted_details' => $event === 'FORWARDED' ? json_encode(['supplier_name' => 'Supplier A']) : null,
+            // ...and a reason on every REJECTED entry (audit_entries_decision_shape).
+            'note' => $event === 'REJECTED' ? 'Over budget' : null,
         ] + $extra);
     }
 
