@@ -72,10 +72,16 @@ class StaffRequestDetail extends JsonResource
         ];
     }
 
-    /** UI hint only; the server enforces every action. Manager decisions arrive in a later slice. */
+    /** UI hint only; the server enforces every action. */
     private function allowedActions(Request $request): array
     {
-        if ($request->user()?->role === Role::Procurement && $this->status === RequestStatus::Submitted) {
+        $role = $request->user()?->role;
+
+        if ($role === Role::Manager && $this->status === RequestStatus::PendingApproval) {
+            return ['approve', 'reject'];
+        }
+
+        if ($role === Role::Procurement && $this->status === RequestStatus::Submitted) {
             // Forward is offered only once there is a quotation to select; the action still
             // refuses a forward without one (422 NO_QUOTATIONS).
             return $this->quotations->isEmpty()

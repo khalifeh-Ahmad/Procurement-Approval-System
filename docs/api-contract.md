@@ -22,6 +22,11 @@ Source of truth together with MVP requirements (revision 2) and the conceptual d
 | 1.3 | `forward` is in `allowed_actions` only for Procurement on a SUBMITTED request with at least one quotation; the server still returns 422 `NO_QUOTATIONS` (§3.2, §8.11). |
 | 1.3 | `forwarding.forwarded_by` / `forwarded_at` are read from the FORWARDED audit entry; the entry's `forwarding_snapshot` is a historical copy (§3.3, §7). |
 | 1.3 | Database backstops for forwarding: the selection must be one of the request's own quotations, and selection + non-blank reason exist exactly in PENDING_APPROVAL/APPROVED/REJECTED (§7). |
+| 1.4 | Manager decisions finalised (§2.4.1): input rules, `ALREADY_DECIDED` (APPROVED/REJECTED) vs `NOT_PENDING_APPROVAL` (SUBMITTED), 422 input before 409 state. |
+| 1.4 | `comment` on approve is optional; missing, empty or whitespace-only is stored as null. Comment and reason are at most 2000 characters, trimmed (§8.4, §8.9). |
+| 1.4 | The approval comment / rejection reason is the decision's audit `note`, and is visible to the Employee as `decision.note` and in the history (§3.1, §3.4). No server-side text filter; the UI must warn the Manager (§5.1, §8.13). |
+| 1.4 | `approve`/`reject` are in `allowed_actions` only for a Manager on a PENDING_APPROVAL request (§3.4). |
+| 1.4 | Database backstop for decisions: a CHECK on the APPROVED/REJECTED entry's shape (from PENDING_APPROVAL, matching `to_status`, by a MANAGER, REJECTED with a non-blank note), in addition to `UNIQUE(purchase_request_id, step)` (§7). |
 
 ## Conventions
 
@@ -126,8 +131,29 @@ On success, in the same transaction: the selection and the reason are stored, st
 
 | Endpoint | State | Body | Success | Failures |
 |---|---|---|---|---|
-| `POST /api/requests/{id}/approve` | PENDING_APPROVAL → APPROVED | `{ comment: string\|null }` | 200 staff detail | 403, 404, 422, 409 `NOT_PENDING_APPROVAL` / `ALREADY_DECIDED` |
-| `POST /api/requests/{id}/reject` | PENDING_APPROVAL → REJECTED | `{ reason }` required, non-blank | 200 staff detail | as approve + 422 blank reason |
+| `POST /api/requests/{id}/approve` | PENDING_APPROVAL → APPROVED | `{ comment?: string\|null }` — see §2.4.1 | 200 staff detail | 403, 404, 422 `VALIDATION_FAILED`, 409 `NOT_PENDING_APPROVAL` (SUBMITTED) / `ALREADY_DECIDED` (APPROVED, REJECTED) |
+| `POST /api/requests/{id}/reject` | PENDING_APPROVAL → REJECTED | `{ reason }` required, non-blank — see §2.4.1 | 200 staff detail | as approve + 422 `VALIDATION_FAILED` on a missing/blank reason |
+
+#### 2.4.1 Decision rules
+
+One decision level: a single Manager approves or rejects. Only MANAGER may call these endpoints (403 `FORBIDDEN_ROLE`
+otherwise, before the request or the input is considered). A DRAFT, unknown or malformed id is 404.
+
+Input (422 `VALIDATION_FAILED`, before the resource state is considered):
+
+- Approve `comment`: optional, `null` or a string of at most 2000 characters, trimmed. Missing, empty or whitespace-only is stored as `null` (§8.4).
+- Reject `reason`: required string, at most 2000 characters, trimmed; empty or whitespace-only is refused.
+
+Under the request row lock:
+
+1. Status APPROVED or REJECTED → 409 `ALREADY_DECIDED` (`details.current_status` is the outcome). This covers a repeated
+   decision, the opposite decision, and a competing Manager who lost the race.
+2. Status SUBMITTED → 409 `NOT_PENDING_APPROVAL`.
+
+On success, in the same transaction: status becomes APPROVED or REJECTED, and exactly one APPROVED or REJECTED audit entry
+is written (`from_status` PENDING_APPROVAL, actor the Manager, `note` the comment or reason). Nothing else changes: the
+selection, the recommendation reason, the quotations and `quotation_revision` stay as forwarded. `decision` in both
+role shapes is read from that entry. Any failure stores nothing.
 
 ## 3. Example JSON
 
@@ -287,6 +313,9 @@ do not alter it. Every other history entry has `"forwarding_snapshot": null`. Ne
 }
 ```
 
+`approve`/`reject` appear only for a Manager on a PENDING_APPROVAL request. Procurement gets `[]` there, and
+every role gets `[]` on APPROVED/REJECTED.
+
 `POST /api/requests/100/approve` `{ "comment": "OK for Q4" }` → 200 — **partial response**:
 
 ```json
@@ -304,10 +333,52 @@ do not alter it. Every other history entry has `"forwarding_snapshot": null`. Ne
 }
 ```
 
-409 lost race:
+`POST /api/requests/100/reject` `{ "reason": "Over budget this quarter" }` → 200 — **partial response**:
+
+```json
+{
+  "data": {
+    "id": 100,
+    "status": "REJECTED",
+    "decision": {
+      "outcome": "REJECTED", "note": "Over budget this quarter",
+      "decided_by": { "id": 3, "name": "Manager M", "role": "MANAGER" },
+      "decided_at": "2026-10-02T09:14:03Z"
+    },
+    "allowed_actions": []
+  }
+}
+```
+
+The history gains one entry (staff shape shown; the Employee sees it as `{ event, from_status, to_status, actor_role, occurred_at, note }`):
+
+```json
+{
+  "event": "REJECTED", "from_status": "PENDING_APPROVAL", "to_status": "REJECTED",
+  "actor": { "id": 3, "name": "Manager M", "role": "MANAGER" },
+  "occurred_at": "2026-10-02T09:14:03Z", "note": "Over budget this quarter", "forwarding_snapshot": null
+}
+```
+
+The comment/reason is **employee-visible** (`decision.note` and the history `note`). The Employee's `decision` is
+`{ outcome, note, decided_at }`, without `decided_by`.
+
+409 lost race, repeated or opposite decision:
 
 ```json
 { "code": "ALREADY_DECIDED", "message": "This request has already been decided by another user. Reload to see the outcome.", "details": { "current_status": "APPROVED" } }
+```
+
+409 not yet forwarded:
+
+```json
+{ "code": "NOT_PENDING_APPROVAL", "message": "This request is not awaiting approval.", "details": { "current_status": "SUBMITTED" } }
+```
+
+422 blank reason:
+
+```json
+{ "code": "VALIDATION_FAILED", "message": "The given data was invalid.", "errors": { "reason": ["The reason field is required."] } }
 ```
 
 ## 4. Error contract
@@ -348,6 +419,20 @@ Employee resources are explicit allow-lists; employee queries never load quotati
 employee-safe columns of `purchase_requests` and `audit_entries` (never `selected_quotation_id`,
 `recommendation_reason` or the audit snapshot). Next.js never filters fields.
 Authenticated responses are `Cache-Control: no-store, private`.
+
+### 5.1 UI requirements: the decision note is employee-visible
+
+The approval `comment` and the rejection `reason` are stored as the decision's audit `note` and returned **verbatim** to
+the request's Employee, as `decision.note` and as `history[].note` on the APPROVED/REJECTED entry. This is intended:
+the Employee must be able to read why the request was approved or rejected. The API does not filter, redact or
+classify the text, and will not (§8.13). The future frontend must therefore:
+
+1. On the approve and reject forms, state next to the field, before submission, that the requester will see this text.
+   Wording to the effect of "Visible to the requester. Do not include supplier names, amounts or the recommendation."
+2. Not present the comment or reason as an internal or staff-only note anywhere (no "private note" label, no lock icon).
+3. Show the note to the Employee as plain text exactly as returned (escaped, not rendered as HTML or Markdown), and not
+   hide or truncate it.
+4. Not rely on the UI to protect staff-only data: the field is free text, and the warning is the only safeguard.
 
 ## 6. Authentication
 
@@ -393,12 +478,20 @@ Forwarding backstops (MySQL):
   have both, with a reason containing a non-whitespace character. It is written so that no forbidden row can evaluate to
   SQL UNKNOWN (which MySQL would accept). It does not enforce transitions, e.g. which status may follow which.
 
+Decision backstops (MySQL):
+
+- `UNIQUE(purchase_request_id, step)` (above): at most one APPROVED **or** REJECTED entry per request.
+- A CHECK on the decision entry's shape: an APPROVED/REJECTED entry has `from_status` PENDING_APPROVAL, `to_status` equal to its
+  event, `actor_role` MANAGER, and a REJECTED entry has a note containing a non-whitespace character. Other events are not constrained by it.
+- Not enforced by the database: that `purchase_requests.status` agrees with the decision entry (a CHECK cannot read another table),
+  or that a final status never changes again. Both rely on the row lock and the state check in the action.
+
 ## 8. Open ambiguities
 
 1. N8/N9 vs N6: staff acting on a DRAFT get 404 (not "Request has not been submitted").
-2. `ALREADY_DECIDED` for decision endpoints vs `REQUEST_FINAL` for other actions on final requests.
+2. Resolved: `ALREADY_DECIDED` for decision endpoints on APPROVED/REJECTED, `NOT_PENDING_APPROVAL` on SUBMITTED; `REQUEST_FINAL` for other actions on final requests.
 3. N26 resolved as 409 `REQUEST_NOT_DRAFT`.
-4. Whitespace-only approval comment normalised to null.
+4. Resolved: approval `comment` is optional; missing, empty or whitespace-only is stored as null.
 5. Wrong password → 422 (keeps 401 meaning "no session").
 6. Concurrent draft edits and concurrent quotation edits are last-write-wins.
 7. Managers see supplier names via quotation snapshots, not the supplier list.
@@ -407,3 +500,5 @@ Forwarding backstops (MySQL):
 10. Resolved: a selected quotation that is not the request's (or does not exist) is 422 `VALIDATION_FAILED` on `selected_quotation_id`; no separate code.
 11. Resolved: `forward` is advertised only with at least one quotation. `update_quotation`/`delete_quotation` are still advertised on a SUBMITTED request with none (unchanged; open for review).
 12. Resolved: forwarding does not change `quotation_revision`; the snapshot records the revision that was forwarded.
+13. Decided: the decision note stays employee-visible (approval comment and rejection reason alike). Managers must not put staff-only detail (supplier, amount, recommendation) in it. There is no server-side text filter: a filter cannot reliably recognise such detail and would block legitimate reasons. The safeguard is the UI warning required by §5.1.
+14. One decision level only: no delegation, no second approver, no reopening a decided request.

@@ -159,7 +159,7 @@ class ForwardTest extends TestCase
         $this->assertSame('Lowest price, 5-day delivery', $snapshot['recommendation_reason']);
     }
 
-    public function test_managers_see_the_forwarding_and_are_offered_no_procurement_actions(): void
+    public function test_managers_see_the_forwarding_and_are_offered_only_the_decision(): void
     {
         $this->forward()->assertOk();
 
@@ -168,7 +168,7 @@ class ForwardTest extends TestCase
             ->assertJsonPath('data.status', 'PENDING_APPROVAL')
             ->assertJsonPath('data.forwarding.selected_quotation_id', $this->quotationIds[1])
             ->assertJsonPath('data.forwarding.recommendation_reason', 'Lowest price, 5-day delivery')
-            ->assertJsonPath('data.allowed_actions', []);
+            ->assertJsonPath('data.allowed_actions', ['approve', 'reject']);
     }
 
     public function test_a_submitted_request_shows_null_forwarding_and_offers_forward(): void
