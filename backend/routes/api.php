@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Auth\SessionController;
+use App\Http\Controllers\CurrencyController;
 use App\Http\Controllers\DecisionController;
 use App\Http\Controllers\ForwardController;
 use App\Http\Controllers\PurchaseRequestController;
@@ -13,6 +14,7 @@ Route::post('/login', [SessionController::class, 'store'])->middleware('throttle
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('/logout', [SessionController::class, 'destroy']);
     Route::get('/me', [SessionController::class, 'show']);
+    Route::get('/currencies', CurrencyController::class);
 
     // Reads: every role; scope and shape are decided by the backend from the user's role.
     Route::get('/requests', [PurchaseRequestController::class, 'index']);
