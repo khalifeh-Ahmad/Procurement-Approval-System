@@ -29,6 +29,26 @@ Log in with a development account from `../backend/README.md` (Employee: `employ
 | Browser tests (Playwright, real API) | `npm run test:e2e` |
 | Production build | `npm run build` |
 
+## Continuous integration
+
+`.github/workflows/frontend-ci.yml` runs on every push and pull request that changes `frontend/` (or the
+workflow). It uses Node 24 and needs no backend, database or secrets: the unit tests mock the API, and the build
+only inlines `NEXT_PUBLIC_API_URL`. The same checks, locally from `frontend/`:
+
+```bash
+npm ci
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+`npm ci` installs exactly what `package-lock.json` pins and fails if it disagrees with `package.json`, so commit
+the lockfile with every dependency change. The Playwright tests are not part of CI, because they need PHP, MySQL
+and the backend; run them locally before merging a change to the Employee journey.
+
+## Browser tests (Playwright)
+
 `npm run test:e2e` needs PHP, MySQL and the backend's isolated test database set up once
 (`../backend/README.md`, Testing: `procurement_test` and `backend/.env.testing`). First time only:
 `npx playwright install chromium`. Playwright then starts its own servers and never reuses running ones:
