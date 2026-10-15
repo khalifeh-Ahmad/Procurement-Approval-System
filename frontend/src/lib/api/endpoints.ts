@@ -3,14 +3,34 @@ import type {
   DraftInput,
   EmployeeRequestDetail,
   EmployeeRequestSummary,
+  ForwardInput,
   Paginated,
+  QuotationInput,
   RequestStatus,
+  StaffRequestDetail,
+  StaffRequestSummary,
+  Supplier,
+  SupplierInput,
   User,
 } from './types';
 
 type Envelope<T> = { data: T };
 
 const unwrap = <T>(promise: Promise<Envelope<T>>): Promise<T> => promise.then((body) => body.data);
+
+function withQuery(path: string, query: Record<string, string | number | undefined>): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value === undefined || value === '') continue;
+    if (key === 'page' && Number(value) <= 1) continue;
+    params.set(key, String(value));
+  }
+  const search = params.toString();
+
+  return search ? `${path}?${search}` : path;
+}
+
+type ListQuery = { status?: RequestStatus; page?: number };
 
 export const api = {
   login: (email: string, password: string) =>
@@ -22,14 +42,10 @@ export const api = {
 
   currencies: () => unwrap(apiRequest<Envelope<string[]>>('/api/currencies')),
 
-  listRequests: (query: { status?: RequestStatus; page?: number } = {}) => {
-    const params = new URLSearchParams();
-    if (query.status) params.set('status', query.status);
-    if (query.page && query.page > 1) params.set('page', String(query.page));
-    const search = params.toString();
+  // ---- Employee ----
 
-    return apiRequest<Paginated<EmployeeRequestSummary>>(`/api/requests${search ? `?${search}` : ''}`);
-  },
+  listRequests: (query: ListQuery = {}) =>
+    apiRequest<Paginated<EmployeeRequestSummary>>(withQuery('/api/requests', query)),
 
   getRequest: (id: number) => unwrap(apiRequest<Envelope<EmployeeRequestDetail>>(`/api/requests/${id}`)),
 
@@ -41,4 +57,43 @@ export const api = {
 
   submit: (id: number) =>
     unwrap(apiRequest<Envelope<EmployeeRequestDetail>>(`/api/requests/${id}/submit`, { method: 'POST' })),
+
+  // ---- Procurement (same read URLs; the API answers in the staff shape for staff roles) ----
+
+  listStaffRequests: (query: ListQuery = {}) =>
+    apiRequest<Paginated<StaffRequestSummary>>(withQuery('/api/requests', query)),
+
+  getStaffRequest: (id: number) => unwrap(apiRequest<Envelope<StaffRequestDetail>>(`/api/requests/${id}`)),
+
+  listSuppliers: (query: { search?: string; page?: number } = {}) =>
+    apiRequest<Paginated<Supplier>>(withQuery('/api/suppliers', query)),
+
+  createSupplier: (input: SupplierInput) =>
+    unwrap(apiRequest<Envelope<Supplier>>('/api/suppliers', { method: 'POST', body: input })),
+
+  updateSupplier: (id: number, input: SupplierInput) =>
+    unwrap(apiRequest<Envelope<Supplier>>(`/api/suppliers/${id}`, { method: 'PATCH', body: input })),
+
+  addQuotation: (requestId: number, input: QuotationInput) =>
+    unwrap(
+      apiRequest<Envelope<StaffRequestDetail>>(`/api/requests/${requestId}/quotations`, { method: 'POST', body: input }),
+    ),
+
+  updateQuotation: (requestId: number, quotationId: number, input: QuotationInput) =>
+    unwrap(
+      apiRequest<Envelope<StaffRequestDetail>>(`/api/requests/${requestId}/quotations/${quotationId}`, {
+        method: 'PATCH',
+        body: input,
+      }),
+    ),
+
+  deleteQuotation: (requestId: number, quotationId: number) =>
+    unwrap(
+      apiRequest<Envelope<StaffRequestDetail>>(`/api/requests/${requestId}/quotations/${quotationId}`, {
+        method: 'DELETE',
+      }),
+    ),
+
+  forward: (requestId: number, input: ForwardInput) =>
+    unwrap(apiRequest<Envelope<StaffRequestDetail>>(`/api/requests/${requestId}/forward`, { method: 'POST', body: input })),
 };
