@@ -29,7 +29,7 @@ export function ProcurementRequestDetail({ id }: { id: number }) {
 
   if (state.status === 'error') {
     return (
-      <ProblemNotice error={state.error}>
+      <ProblemNotice error={state.error} notFoundMessage="This request does not exist.">
         {state.error instanceof ApiError && state.error.status === 404 ? (
           <Link href="/procurement/requests">Back to requests</Link>
         ) : (

@@ -275,7 +275,9 @@ describe('ProcurementRequestDetail', () => {
     vi.mocked(api.getStaffRequest).mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'Not found.'));
     render(<ProcurementRequestDetail id={42} />);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Not found');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Not foundThis request does not exist.');
+    expect(alert).not.toHaveTextContent('not yours');
     expect(screen.getByRole('link', { name: 'Back to requests' })).toHaveAttribute('href', '/procurement/requests');
   });
 });

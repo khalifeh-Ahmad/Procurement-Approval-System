@@ -5,20 +5,26 @@ import { ApiError } from '@/lib/api/client';
 
 /**
  * One way to show a failed call. The server's message is shown as text; 409 offers a reload
- * because the request changed underneath the user, 422 lists every field problem.
+ * because the request changed underneath the user, 422 lists every field problem. A screen can
+ * replace the 404 text when the Employee wording ("…not yours") does not fit its role.
  */
 export function ProblemNotice({
   error,
   onReload,
+  notFoundMessage,
   children,
 }: {
   error: unknown;
   onReload?: () => void;
+  notFoundMessage?: string;
   children?: ReactNode;
 }) {
   if (!error) return null;
 
-  const { title, message } = describe(error);
+  const described = describe(error);
+  const { title } = described;
+  const message =
+    notFoundMessage && error instanceof ApiError && error.status === 404 ? notFoundMessage : described.message;
   const fieldErrors = error instanceof ApiError && error.status === 422 ? Object.values(error.errors).flat() : [];
 
   return (
