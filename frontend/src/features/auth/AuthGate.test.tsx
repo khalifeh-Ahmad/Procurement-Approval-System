@@ -4,7 +4,7 @@ import { ApiError, apiRequest } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import { SessionProvider } from '@/lib/session/SessionProvider';
 import { navigationMock, resetNavigation, router } from '@/test/navigation';
-import { employee } from '@/test/fixtures';
+import { employee, procurementUser } from '@/test/fixtures';
 import { AuthGate } from './AuthGate';
 
 vi.mock('next/navigation', () => navigationMock);
@@ -13,7 +13,7 @@ vi.mock('@/lib/api/endpoints', () => ({ api: { me: vi.fn(), logout: vi.fn() } })
 const renderGate = () =>
   render(
     <SessionProvider>
-      <AuthGate>
+      <AuthGate role="EMPLOYEE">
         <p>Employee screen</p>
       </AuthGate>
     </SessionProvider>,
@@ -50,6 +50,30 @@ describe('AuthGate (session restoration through /api/me)', () => {
 
     expect(await screen.findByText(/signed in as Dev Manager \(Manager\)/)).toBeInTheDocument();
     expect(screen.queryByText('Employee screen')).not.toBeInTheDocument();
+  });
+
+  it('sends Procurement to its own screens instead of the Employee screens', async () => {
+    vi.mocked(api.me).mockResolvedValue(procurementUser);
+
+    renderGate();
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/procurement/requests'));
+    expect(screen.queryByText('Employee screen')).not.toBeInTheDocument();
+  });
+
+  it('sends an Employee away from the Procurement screens', async () => {
+    vi.mocked(api.me).mockResolvedValue(employee);
+
+    render(
+      <SessionProvider>
+        <AuthGate role="PROCUREMENT">
+          <p>Procurement screen</p>
+        </AuthGate>
+      </SessionProvider>,
+    );
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/requests'));
+    expect(screen.queryByText('Procurement screen')).not.toBeInTheDocument();
   });
 
   it('offers a retry when the API cannot be reached', async () => {

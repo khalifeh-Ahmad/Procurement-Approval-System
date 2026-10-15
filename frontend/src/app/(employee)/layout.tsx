@@ -10,7 +10,7 @@ export default function EmployeeLayout({ children }: LayoutProps<'/'>) {
       <AppHeader />
       <main className="container">
         <Suspense>
-          <AuthGate>{children}</AuthGate>
+          <AuthGate role="EMPLOYEE">{children}</AuthGate>
         </Suspense>
       </main>
     </>

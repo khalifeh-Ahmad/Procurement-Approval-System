@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { Pager } from '@/components/Pager';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { StatusBadge } from '@/components/StatusBadge';
 import { api } from '@/lib/api/endpoints';
@@ -106,29 +107,7 @@ export function RequestList() {
             ))}
           </ul>
 
-          {state.meta.last_page > 1 && (
-            <nav className="pager" aria-label="Pages">
-              <button
-                type="button"
-                className="button button-secondary"
-                disabled={state.meta.current_page <= 1}
-                onClick={() => go({ status, page: state.meta.current_page - 1 })}
-              >
-                Previous
-              </button>
-              <span className="muted">
-                Page {state.meta.current_page} of {state.meta.last_page}
-              </span>
-              <button
-                type="button"
-                className="button button-secondary"
-                disabled={state.meta.current_page >= state.meta.last_page}
-                onClick={() => go({ status, page: state.meta.current_page + 1 })}
-              >
-                Next
-              </button>
-            </nav>
-          )}
+          <Pager meta={state.meta} onPage={(next) => go({ status, page: next })} />
         </>
       )}
     </section>
