@@ -1,8 +1,11 @@
 # Procurement & Approval System — Next.js frontend
 
-Slice 5: the Employee journey only (login/logout, session restoration, request list and detail,
-draft create/edit with items, submit, status and Employee-visible history). No Procurement or
-Manager screens yet. The API is the Laravel app in `../backend`; its contract is `../docs/api-contract.md`.
+- Employee (slice 5, `/requests`): login/logout, session restoration, request list and detail, draft
+  create/edit with items, submit, status and Employee-visible history.
+- Procurement (slice 6, `/procurement`): submitted requests with staff details, supplier search/add/edit,
+  quotation add/edit/delete, the quotation revision, and forwarding to the Manager.
+
+No Manager screens yet: a Manager who logs in is told so. The API is the Laravel app in `../backend`; its contract is `../docs/api-contract.md`.
 
 ## Local setup
 
@@ -17,7 +20,8 @@ npm run dev                  # http://localhost:3000
 ```
 
 Open `http://localhost:3000`, not `127.0.0.1:3000`: the session and XSRF cookies are per host.
-Log in with a development account from `../backend/README.md` (Employee: `employee@procurement.test`).
+Log in with a development account from `../backend/README.md` (Employee: `employee@procurement.test`,
+Procurement: `procurement@procurement.test`). Each role lands on its own screens.
 
 ## Checks
 
@@ -57,6 +61,9 @@ and the backend; run them locally before merging a change to the Employee journe
   `migrate` and `db:seed` of `procurement_test` — never the development database;
 - this app built into `.next-e2e/` and served on `localhost:3101`.
 
+The test API uses `CACHE_STORE=array`, as PHPUnit does, so the login throttle (5 per minute per account)
+does not count logins across tests and runs.
+
 Do not run it at the same time as `php artisan test`: both use `procurement_test`, and the PHPUnit
 suite rebuilds it.
 
@@ -67,8 +74,9 @@ suite rebuilds it.
 | Every API call, CSRF, error envelope | `src/lib/api/client.ts` |
 | Typed endpoints and contract shapes | `src/lib/api/endpoints.ts`, `src/lib/api/types.ts` |
 | Who is logged in (mirror of `/api/me`) | `src/lib/session/SessionProvider.tsx` |
-| Redirect to login, role gate | `src/features/auth/AuthGate.tsx` |
-| Screens | `src/features/requests/*`, routes in `src/app/` |
+| Redirect to login, role gate (each role to its own screens) | `src/features/auth/AuthGate.tsx`, `homes.ts` |
+| Employee screens | `src/features/requests/*`, routes in `src/app/(employee)/` |
+| Procurement screens | `src/features/procurement/*`, routes in `src/app/procurement/` |
 | Showing 401/403/404/409/419/422/429 | `src/components/ProblemNotice.tsx` |
 
 - **Session.** Sanctum SPA cookies only. The browser calls the API directly with `credentials: 'include'`. The
@@ -85,6 +93,15 @@ suite rebuilds it.
 - **Rules stay in the backend.** Which actions are offered comes from `allowed_actions`. Completeness, lengths,
   the currency list (`GET /api/currencies`), state checks and visibility are the API's. The only client check
   is that a quantity is a whole number, because free text cannot be sent as an integer.
+- **Roles are kept apart.** Employee and staff responses have separate types, and Employee screens only use
+  the Employee ones. The API decides the shape from the session's role; the screens never filter fields.
+- **Money.** Amounts are decimal strings (`"2950.00"`) from input to API to screen; they are never parsed into
+  numbers. The API validates the format.
+- **Quotation revision and forwarding.** Every quotation add/edit/delete raises the request's
+  `quotation_revision`. Forwarding sends the revision on screen as `expected_quotation_revision`. If it is no
+  longer current (409 `QUOTATIONS_CHANGED`), or any other 409 or a 404 hits a quotation change or forward,
+  the screen says so, loads the latest request behind the notice, and clears the chosen quotation. It never
+  retries by itself with the newer revision: the user reviews the quotations and forwards again.
 - **Decision note.** Shown in full as plain text (React escapes it), never as HTML (contract §5.1).
 
 ## Production domains (required for login to work)

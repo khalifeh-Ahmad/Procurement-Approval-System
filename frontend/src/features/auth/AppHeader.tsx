@@ -3,17 +3,27 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { useSession } from '@/lib/session/SessionProvider';
+import { ROLE_HOMES } from './homes';
 
 export function AppHeader() {
   const { session, logout } = useSession();
   const [error, setError] = useState<string | null>(null);
+  const role = session.status === 'authenticated' ? session.user.role : null;
 
   return (
     <header className="app-header">
       <div className="app-header-inner">
-        <Link href="/requests" className="brand">
-          Procurement
-        </Link>
+        <div className="app-header-nav">
+          <Link href={(role && ROLE_HOMES[role]) ?? '/requests'} className="brand">
+            Procurement
+          </Link>
+          {role === 'PROCUREMENT' && (
+            <nav aria-label="Main">
+              <Link href="/procurement/requests">Requests</Link>
+              <Link href="/procurement/suppliers">Suppliers</Link>
+            </nav>
+          )}
+        </div>
         {session.status === 'authenticated' && (
           <div className="app-header-user">
             <span className="muted">{session.user.name}</span>

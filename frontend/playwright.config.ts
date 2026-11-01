@@ -33,6 +33,9 @@ export default defineConfig({
         // The API must treat this test frontend as its stateful (cookie) origin.
         FRONTEND_URL,
         SANCTUM_STATEFUL_DOMAINS: `localhost:${FRONTEND_PORT}`,
+        // As in phpunit.xml: no cache shared between requests, so the login throttle (5 per minute per
+        // account) does not carry over between tests or runs. The specs log the same accounts in often.
+        CACHE_STORE: 'array',
       },
     },
     {

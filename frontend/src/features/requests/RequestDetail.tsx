@@ -9,6 +9,7 @@ import { api } from '@/lib/api/endpoints';
 import { formatDateTime } from '@/lib/labels';
 import { DecisionPanel } from './DecisionPanel';
 import { History } from './History';
+import { ItemsTable } from './ItemsTable';
 import { useRequest } from './useRequest';
 
 export function RequestDetail({ id }: { id: number }) {
@@ -109,31 +110,7 @@ export function RequestDetail({ id }: { id: number }) {
         </dl>
       </section>
 
-      <section className="card" aria-labelledby="items-heading">
-        <h2 id="items-heading">Items</h2>
-        {request.items.length === 0 ? (
-          <p className="muted">No items yet.</p>
-        ) : (
-          <table className="items-table">
-            <thead>
-              <tr>
-                <th scope="col">Description</th>
-                <th scope="col" className="numeric">
-                  Quantity
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {request.items.map((item) => (
-                <tr key={item.id}>
-                  <td>{item.description ?? <span className="muted">No description</span>}</td>
-                  <td className="numeric">{item.quantity ?? <span className="muted">—</span>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
+      <ItemsTable items={request.items} />
 
       <History entries={request.history} />
     </article>

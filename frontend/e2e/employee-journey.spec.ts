@@ -1,13 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
-import { ApiSession, PASSWORD, accounts } from './support/api';
-
-const unique = (label: string) => `${label} ${Date.now().toString(36)}`;
-
-async function logIn(page: Page) {
-  await page.getByLabel('Email').fill(accounts.employee);
-  await page.getByLabel('Password').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Log in' }).click();
-}
+import { expect, test } from '@playwright/test';
+import { ApiSession, accounts } from './support/api';
+import { logIn, unique } from './support/ui';
 
 test('Employee logs in, drafts, fixes submit errors, submits and logs out', async ({ page }) => {
   const title = unique('Laptops for new hires');
@@ -15,7 +8,7 @@ test('Employee logs in, drafts, fixes submit errors, submits and logs out', asyn
   // No session: any Employee page leads to login and back.
   await page.goto('/requests');
   await expect(page).toHaveURL(/\/login\?next=%2Frequests$/);
-  await logIn(page);
+  await logIn(page, accounts.employee);
   await expect(page.getByRole('heading', { name: 'My requests' })).toBeVisible();
 
   // Session restoration: a full reload asks /api/me and stays logged in.
@@ -112,7 +105,7 @@ test('Employee sees the Manager’s rejection reason as plain text in the decisi
     await manager.call('POST', `/api/requests/${id}/reject`, { reason });
 
     await page.goto(`/requests/${id}`);
-    await logIn(page);
+    await logIn(page, accounts.employee);
 
     await expect(page.locator('.badge')).toHaveText('Rejected');
     const decision = page.getByRole('region', { name: 'Rejected' });
