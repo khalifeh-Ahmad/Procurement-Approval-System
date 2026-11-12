@@ -83,6 +83,8 @@ export function ManagerRequestDetail({ id }: { id: number }) {
         </div>
       )}
 
+      <NotYoursNotice request={request} />
+
       <ForwardingSummary request={request} heading="Procurement recommendation" />
 
       <section className="card" aria-labelledby="details-heading">
@@ -123,6 +125,23 @@ export function ManagerRequestDetail({ id }: { id: number }) {
 }
 
 /**
+ * A pending request this Manager may read but not decide: assigned to someone else, or (forwarded
+ * before Managers were assigned) to no one yet. `allowed_actions` says whether the caller may decide.
+ */
+function NotYoursNotice({ request }: { request: StaffRequestDetail }) {
+  const canDecide = request.allowed_actions.includes('approve') || request.allowed_actions.includes('reject');
+  if (request.status !== 'PENDING_APPROVAL' || canDecide) return null;
+
+  return (
+    <p className="notice notice-info">
+      {request.assigned_manager
+        ? `Assigned to ${request.assigned_manager.name}. Only they can approve or reject this request.`
+        : 'No Manager is assigned yet. Procurement must assign one before this request can be decided.'}
+    </p>
+  );
+}
+
+/**
  * Why the Manager's decision was not recorded, and what the request looks like now. The status
  * and decision come from the request loaded after the refusal, not from the stale screen.
  */
@@ -138,7 +157,12 @@ function RefusedNotice({
   const { error, unsent } = refused;
   const expected = error instanceof ApiError ? error.details.current_status : undefined;
   // Until the latest copy arrives the page still shows the old status.
-  const loaded = expected === undefined || request.status === expected;
+  const notAssigned = error instanceof ApiError && error.code === 'NOT_ASSIGNED_MANAGER';
+  // Until the latest copy arrives the page still shows the old status (or, for a 403, the old
+  // assignment that still offered the decision).
+  const loaded = notAssigned
+    ? !request.allowed_actions.includes('approve') && !request.allowed_actions.includes('reject')
+    : expected === undefined || request.status === expected;
   const decision = request.decision;
   const ref = useRef<HTMLDivElement>(null);
 
@@ -153,6 +177,12 @@ function RefusedNotice({
       <p className="notice-title">Your decision was not recorded</p>
       {!loaded ? (
         <p>Loading the latest version of the request…</p>
+      ) : notAssigned && !decision ? (
+        <p>
+          {request.assigned_manager
+            ? `This request is now assigned to ${request.assigned_manager.name}. Only they can approve or reject it.`
+            : 'This request has no assigned Manager. Procurement must assign one before it can be decided.'}
+        </p>
       ) : decision ? (
         <p>
           This request was already {decision.outcome === 'APPROVED' ? 'approved' : 'rejected'} by{' '}

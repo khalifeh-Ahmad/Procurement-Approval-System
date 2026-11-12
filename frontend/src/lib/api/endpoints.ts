@@ -1,6 +1,7 @@
 import { apiRequest } from './client';
 import type {
   ApproveInput,
+  AssignmentInput,
   DraftInput,
   EmployeeRequestDetail,
   EmployeeRequestSummary,
@@ -14,6 +15,7 @@ import type {
   Supplier,
   SupplierInput,
   User,
+  UserRef,
 } from './types';
 
 type Envelope<T> = { data: T };
@@ -33,6 +35,9 @@ function withQuery(path: string, query: Record<string, string | number | undefin
 }
 
 type ListQuery = { status?: RequestStatus; page?: number };
+
+/** `me`: the Manager's own requests (Managers only). `none`: requests without a Manager (staff). */
+export type AssignedFilter = 'me' | 'none';
 
 export const api = {
   login: (email: string, password: string) =>
@@ -62,7 +67,7 @@ export const api = {
 
   // ---- Procurement (same read URLs; the API answers in the staff shape for staff roles) ----
 
-  listStaffRequests: (query: ListQuery = {}) =>
+  listStaffRequests: (query: ListQuery & { assigned_to?: AssignedFilter } = {}) =>
     apiRequest<Paginated<StaffRequestSummary>>(withQuery('/api/requests', query)),
 
   getStaffRequest: (id: number) => unwrap(apiRequest<Envelope<StaffRequestDetail>>(`/api/requests/${id}`)),
@@ -98,6 +103,13 @@ export const api = {
 
   forward: (requestId: number, input: ForwardInput) =>
     unwrap(apiRequest<Envelope<StaffRequestDetail>>(`/api/requests/${requestId}/forward`, { method: 'POST', body: input })),
+
+  listManagers: () => unwrap(apiRequest<Envelope<UserRef[]>>('/api/managers')),
+
+  assignManager: (requestId: number, input: AssignmentInput) =>
+    unwrap(
+      apiRequest<Envelope<StaffRequestDetail>>(`/api/requests/${requestId}/assignment`, { method: 'POST', body: input }),
+    ),
 
   // ---- Manager (reads are the staff ones above) ----
 

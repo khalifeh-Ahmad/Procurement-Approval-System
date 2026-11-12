@@ -206,6 +206,52 @@ describe('ManagerRequestDetail', () => {
     expect(api.approve).not.toHaveBeenCalled();
   });
 
+  it('shows who decides, read-only, to a Manager who is not assigned', async () => {
+    await renderPending(pendingRequest({ assigned_manager: { id: 4, name: 'Other Manager' }, allowed_actions: [] }));
+
+    expect(screen.getByText('Assigned to Other Manager. Only they can approve or reject this request.')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Procurement recommendation' })).toHaveTextContent(/Manager who decides\s*Other Manager/);
+    expect(screen.queryByRole('form', { name: /Approve|Reject/ })).not.toBeInTheDocument();
+  });
+
+  it('says that a request without a Manager must be assigned by Procurement first', async () => {
+    await renderPending(pendingRequest({ assigned_manager: null, allowed_actions: [] }));
+
+    expect(
+      screen.getByText('No Manager is assigned yet. Procurement must assign one before this request can be decided.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: /Approve|Reject/ })).not.toBeInTheDocument();
+  });
+
+  it('reassigned while open: NOT_ASSIGNED_MANAGER shows the new Manager, keeps the text, never retries', async () => {
+    const request = pendingRequest();
+    await renderPending(request);
+    vi.mocked(api.approve).mockRejectedValue(
+      new ApiError(403, 'NOT_ASSIGNED_MANAGER', 'Only the Manager assigned to this request can decide it.'),
+    );
+    vi.mocked(api.getStaffRequest).mockResolvedValue({
+      ...request,
+      assigned_manager: { id: 4, name: 'Other Manager' },
+      allowed_actions: [],
+    });
+
+    await userEvent.type(within(approveForm()).getByLabelText('Comment (optional)'), 'Fine by me');
+    await userEvent.click(within(approveForm()).getByRole('button', { name: 'Approve' }));
+
+    const notice = await screen.findByRole('alert');
+    expect(notice).toHaveTextContent('Your decision was not recorded');
+    await waitFor(() =>
+      expect(notice).toHaveTextContent('This request is now assigned to Other Manager. Only they can approve or reject it.'),
+    );
+    expect(notice).toHaveTextContent('Your comment was not saved:');
+    expect(notice).toHaveTextContent('Fine by me');
+    expect(screen.getByText('Pending approval', { selector: '.badge' })).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: /Approve|Reject/ })).not.toBeInTheDocument();
+    expect(api.getStaffRequest).toHaveBeenCalledTimes(2);
+    expect(api.approve).toHaveBeenCalledTimes(1);
+    expect(api.reject).not.toHaveBeenCalled();
+  });
+
   it('shows role-neutral wording when the request does not exist', async () => {
     vi.mocked(api.getStaffRequest).mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'Not found.'));
     render(<ManagerRequestDetail id={999} />);

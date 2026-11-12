@@ -23,8 +23,8 @@ const VISIBLE_TO_REQUESTER =
 /**
  * Approve with an optional comment, or reject with a required reason. Each button appears only
  * when `allowed_actions` lists it; the API checks the role and the state again. One decision at a
- * time: while one is being sent, both buttons are disabled. On a 409/404 the decision was not
- * recorded: the caller loads the latest request. Nothing is ever resent, and the other decision
+ * time: while one is being sent, both buttons are disabled. On a 409/404, or a 403
+ * NOT_ASSIGNED_MANAGER, the decision was not recorded: the caller loads the latest request. Nothing is ever resent, and the other decision
  * is never tried in its place.
  */
 export function DecisionForms({
@@ -60,7 +60,9 @@ export function DecisionForms({
           : await api.reject(request.id, { reason }),
       );
     } catch (error) {
-      if (isStale(error)) {
+      // 403 NOT_ASSIGNED_MANAGER: the request was reassigned while this screen was open. Handled
+      // like a stale screen: nothing was stored, the latest request is loaded, nothing is resent.
+      if (isStale(error) || (error instanceof ApiError && error.code === 'NOT_ASSIGNED_MANAGER')) {
         onStale(error, { decision, text: decision === 'approve' ? comment : reason });
         return;
       }

@@ -61,14 +61,15 @@ export function staffRequest(overrides: Partial<StaffRequestDetail> = {}): Staff
     currency: 'EUR',
     status: 'SUBMITTED',
     owner: { id: 1, name: 'Dev Employee' },
+    assigned_manager: null,
     items: [{ id: 1, description: 'Laptop', quantity: 2 }],
     quotation_revision: 0,
     quotations,
     forwarding: null,
     decision: null,
     history: [
-      { event: 'CREATED', from_status: null, to_status: 'DRAFT', actor: { id: 1, name: 'Dev Employee', role: 'EMPLOYEE' }, occurred_at: '2026-09-28T08:00:00Z', note: null, forwarding_snapshot: null },
-      { event: 'SUBMITTED', from_status: 'DRAFT', to_status: 'SUBMITTED', actor: { id: 1, name: 'Dev Employee', role: 'EMPLOYEE' }, occurred_at: '2026-09-28T08:20:11Z', note: null, forwarding_snapshot: null },
+      { event: 'CREATED', from_status: null, to_status: 'DRAFT', actor: { id: 1, name: 'Dev Employee', role: 'EMPLOYEE' }, occurred_at: '2026-09-28T08:00:00Z', note: null, forwarding_snapshot: null, assignment: null },
+      { event: 'SUBMITTED', from_status: 'DRAFT', to_status: 'SUBMITTED', actor: { id: 1, name: 'Dev Employee', role: 'EMPLOYEE' }, occurred_at: '2026-09-28T08:20:11Z', note: null, forwarding_snapshot: null, assignment: null },
     ],
     allowed_actions:
       quotations.length > 0
@@ -95,6 +96,7 @@ export function pendingRequest(overrides: Partial<StaffRequestDetail> = {}): Sta
   return {
     ...submitted,
     status: 'PENDING_APPROVAL',
+    assigned_manager: { id: managerUser.id, name: managerUser.name },
     forwarding: {
       selected_quotation_id: 701,
       recommendation_reason: 'Lowest price, 5-day delivery',
@@ -117,7 +119,9 @@ export function pendingRequest(overrides: Partial<StaffRequestDetail> = {}): Sta
           currency: 'EUR',
           recommendation_reason: 'Lowest price, 5-day delivery',
           quotation_revision: 2,
+          assigned_manager: { id: managerUser.id, name: managerUser.name },
         },
+        assignment: null,
       },
     ],
     allowed_actions: ['approve', 'reject'],
@@ -141,7 +145,7 @@ export function decided(
     decision: { outcome, note, decided_by: decidedBy, decided_at: decidedAt },
     history: [
       ...request.history,
-      { event: outcome, from_status: 'PENDING_APPROVAL', to_status: outcome, actor: decidedBy, occurred_at: decidedAt, note, forwarding_snapshot: null },
+      { event: outcome, from_status: 'PENDING_APPROVAL', to_status: outcome, actor: decidedBy, occurred_at: decidedAt, note, forwarding_snapshot: null, assignment: null },
     ],
   };
 }

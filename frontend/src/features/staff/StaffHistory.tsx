@@ -14,6 +14,14 @@ export function StaffHistory({ entries }: { entries: StaffHistoryEntry[] }) {
               by {entry.actor.name} ({ROLE_LABELS[entry.actor.role]}) ·{' '}
               <time dateTime={entry.occurred_at}>{formatDateTime(entry.occurred_at)}</time>
             </p>
+            {entry.assignment && (
+              <p>
+                {entry.assignment.previous_manager
+                  ? `${entry.assignment.previous_manager.name} → ${entry.assignment.assigned_manager.name}`
+                  : `Assigned to ${entry.assignment.assigned_manager.name}`}
+              </p>
+            )}
+            {entry.assignment && <p className="note">Reason: {entry.assignment.reason}</p>}
             {/* Plain text, never HTML. */}
             {entry.note !== null && <p className="note">{entry.note}</p>}
           </li>
