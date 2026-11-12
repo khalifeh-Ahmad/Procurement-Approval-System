@@ -1,5 +1,5 @@
-import { ProcurementRequestList } from '@/features/procurement/ProcurementRequestList';
+import { StaffRequestList } from '@/features/staff/StaffRequestList';
 
 export default function ProcurementRequestsPage() {
-  return <ProcurementRequestList />;
+  return <StaffRequestList basePath="/procurement/requests" />;
 }

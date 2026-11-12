@@ -111,7 +111,13 @@ export function ForwardForm({
 }
 
 /** What was forwarded, read-only. Supplier and amount come from the copy taken at forwarding. */
-export function ForwardingSummary({ request }: { request: StaffRequestDetail }) {
+export function ForwardingSummary({
+  request,
+  heading = 'Forwarded to the Manager',
+}: {
+  request: StaffRequestDetail;
+  heading?: string;
+}) {
   const forwarding = request.forwarding;
   if (!forwarding) return null;
 
@@ -122,7 +128,7 @@ export function ForwardingSummary({ request }: { request: StaffRequestDetail }) 
 
   return (
     <section className="card forwarded" aria-labelledby="forwarded-heading">
-      <h2 id="forwarded-heading">Forwarded to the Manager</h2>
+      <h2 id="forwarded-heading">{heading}</h2>
       <dl className="details">
         <dt>Selected quotation</dt>
         <dd>

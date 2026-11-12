@@ -10,8 +10,8 @@ import { DecisionPanel } from '@/features/requests/DecisionPanel';
 import { ItemsTable } from '@/features/requests/ItemsTable';
 import { ForwardForm, ForwardingSummary } from './Forwarding';
 import { Quotations } from './Quotations';
-import { StaffHistory } from './StaffHistory';
-import { useStaffRequest } from './useStaffRequest';
+import { StaffHistory } from '@/features/staff/StaffHistory';
+import { useStaffRequest } from '@/features/staff/useStaffRequest';
 
 export function ProcurementRequestDetail({ id }: { id: number }) {
   const { state, reload, refresh, replace } = useStaffRequest(id);
