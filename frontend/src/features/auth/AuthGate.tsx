@@ -4,7 +4,6 @@ import { useEffect, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import type { Role } from '@/lib/api/types';
 import { useSession } from '@/lib/session/SessionProvider';
-import { ROLE_LABELS } from '@/lib/labels';
 import { ROLE_HOMES } from './homes';
 
 /**
@@ -13,7 +12,7 @@ import { ROLE_HOMES } from './homes';
  * 401/403/404 on its own for every call, and shapes every response by the caller's role.
  */
 export function AuthGate({ role, children }: { role: Role; children: ReactNode }) {
-  const { session, logout, retry } = useSession();
+  const { session, retry } = useSession();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -43,21 +42,6 @@ export function AuthGate({ role, children }: { role: Role; children: ReactNode }
         <p>{session.message}</p>
         <button type="button" className="button button-secondary" onClick={retry}>
           Try again
-        </button>
-      </div>
-    );
-  }
-
-  if (session.user.role !== role) {
-    return (
-      <div className="notice notice-info" role="alert">
-        <p className="notice-title">Not available yet</p>
-        <p>
-          You are signed in as {session.user.name} ({ROLE_LABELS[session.user.role]}). This version of the app has no
-          screens for your role yet.
-        </p>
-        <button type="button" className="button button-secondary" onClick={() => void logout()}>
-          Log out
         </button>
       </div>
     );

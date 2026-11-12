@@ -574,6 +574,21 @@ fieldset.field legend {
   border-left: 4px solid var(--danger);
 }
 
+/* Manager decision */
+.decision-forms {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+
+.field-hint {
+  font-size: 0.9rem;
+  color: var(--warning);
+  background: var(--warning-bg);
+  border-radius: var(--radius);
+  padding: 0.4rem 0.6rem;
+}
+
 .history {
   list-style: none;
   margin: 0;
@@ -633,7 +648,8 @@ fieldset.field legend {
     padding-left: 0;
   }
 
-  .details {
+  .details,
+  .decision-forms {
     grid-template-columns: 1fr;
   }
 

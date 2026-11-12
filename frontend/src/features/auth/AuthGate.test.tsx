@@ -4,7 +4,7 @@ import { ApiError, apiRequest } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import { SessionProvider } from '@/lib/session/SessionProvider';
 import { navigationMock, resetNavigation, router } from '@/test/navigation';
-import { employee, procurementUser } from '@/test/fixtures';
+import { employee, managerUser, procurementUser } from '@/test/fixtures';
 import { AuthGate } from './AuthGate';
 
 vi.mock('next/navigation', () => navigationMock);
@@ -43,13 +43,46 @@ describe('AuthGate (session restoration through /api/me)', () => {
     expect(screen.queryByText('Employee screen')).not.toBeInTheDocument();
   });
 
-  it('does not show Employee screens to other roles', async () => {
-    vi.mocked(api.me).mockResolvedValue({ ...employee, name: 'Dev Manager', role: 'MANAGER' });
+  it('sends a Manager to the Manager screens instead of the Employee screens', async () => {
+    vi.mocked(api.me).mockResolvedValue(managerUser);
 
     renderGate();
 
-    expect(await screen.findByText(/signed in as Dev Manager \(Manager\)/)).toBeInTheDocument();
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/manager/requests'));
     expect(screen.queryByText('Employee screen')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['an Employee', employee, '/requests'],
+    ['Procurement', procurementUser, '/procurement/requests'],
+  ])('sends %s away from the Manager screens', async (_label, user, home) => {
+    vi.mocked(api.me).mockResolvedValue(user);
+
+    render(
+      <SessionProvider>
+        <AuthGate role="MANAGER">
+          <p>Manager screen</p>
+        </AuthGate>
+      </SessionProvider>,
+    );
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith(home));
+    expect(screen.queryByText('Manager screen')).not.toBeInTheDocument();
+  });
+
+  it('shows the Manager screens to a Manager', async () => {
+    vi.mocked(api.me).mockResolvedValue(managerUser);
+
+    render(
+      <SessionProvider>
+        <AuthGate role="MANAGER">
+          <p>Manager screen</p>
+        </AuthGate>
+      </SessionProvider>,
+    );
+
+    expect(await screen.findByText('Manager screen')).toBeInTheDocument();
+    expect(router.replace).not.toHaveBeenCalled();
   });
 
   it('sends Procurement to its own screens instead of the Employee screens', async () => {

@@ -79,3 +79,69 @@ export function staffRequest(overrides: Partial<StaffRequestDetail> = {}): Staff
     ...overrides,
   };
 }
+
+export const managerUser: User = { id: 3, name: 'Dev Manager', email: 'manager@procurement.test', role: 'MANAGER' };
+
+/** A PENDING_APPROVAL request as the Manager sees it (contract §3.4): Supplier B (701) recommended. */
+export function pendingRequest(overrides: Partial<StaffRequestDetail> = {}): StaffRequestDetail {
+  const submitted = staffRequest({
+    quotation_revision: 2,
+    quotations: [
+      quotation({ id: 700, supplier_id: 10, supplier_name: 'Supplier A', total_amount: '3100.00' }),
+      quotation({ id: 701, supplier_id: 11, supplier_name: 'Supplier B', total_amount: '2950.00' }),
+    ],
+  });
+  const procurement = { id: 2, name: 'Dev Procurement', role: 'PROCUREMENT' as const };
+  return {
+    ...submitted,
+    status: 'PENDING_APPROVAL',
+    forwarding: {
+      selected_quotation_id: 701,
+      recommendation_reason: 'Lowest price, 5-day delivery',
+      forwarded_by: procurement,
+      forwarded_at: '2026-09-30T13:05:40Z',
+    },
+    history: [
+      ...submitted.history,
+      {
+        event: 'FORWARDED',
+        from_status: 'SUBMITTED',
+        to_status: 'PENDING_APPROVAL',
+        actor: procurement,
+        occurred_at: '2026-09-30T13:05:40Z',
+        note: null,
+        forwarding_snapshot: {
+          selected_quotation_id: 701,
+          supplier_name: 'Supplier B',
+          total_amount: '2950.00',
+          currency: 'EUR',
+          recommendation_reason: 'Lowest price, 5-day delivery',
+          quotation_revision: 2,
+        },
+      },
+    ],
+    allowed_actions: ['approve', 'reject'],
+    ...overrides,
+  };
+}
+
+/** `request` after a Manager's decision, as the API returns it (every role gets no actions). */
+export function decided(
+  request: StaffRequestDetail,
+  outcome: 'APPROVED' | 'REJECTED',
+  note: string | null,
+  manager: User = managerUser,
+): StaffRequestDetail {
+  const decidedBy = { id: manager.id, name: manager.name, role: manager.role };
+  const decidedAt = '2026-10-02T09:14:03Z';
+  return {
+    ...request,
+    status: outcome,
+    allowed_actions: [],
+    decision: { outcome, note, decided_by: decidedBy, decided_at: decidedAt },
+    history: [
+      ...request.history,
+      { event: outcome, from_status: 'PENDING_APPROVAL', to_status: outcome, actor: decidedBy, occurred_at: decidedAt, note, forwarding_snapshot: null },
+    ],
+  };
+}

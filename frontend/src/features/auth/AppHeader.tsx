@@ -23,6 +23,11 @@ export function AppHeader() {
               <Link href="/procurement/suppliers">Suppliers</Link>
             </nav>
           )}
+          {role === 'MANAGER' && (
+            <nav aria-label="Main">
+              <Link href="/manager/requests">Requests</Link>
+            </nav>
+          )}
         </div>
         {session.status === 'authenticated' && (
           <div className="app-header-user">
