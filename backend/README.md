@@ -1,6 +1,6 @@
 # Procurement & Approval System — Laravel API
 
-Slice 1: session auth, Employee drafts and submission. Slice 2: Procurement suppliers and quotations on SUBMITTED requests. Slice 3: forwarding to the Manager. Slice 4: Manager approve/reject (one decision level). See `../docs/api-contract.md`.
+Slice 1: session auth, Employee drafts and submission. Slice 2: Procurement suppliers and quotations on SUBMITTED requests. Slice 3: forwarding to the Manager. Slice 4: Manager approve/reject (one decision level). Slice 8: one responsible Manager per forwarded request (chosen when forwarding, reassigned only by Procurement, audited). See `../docs/api-contract.md`.
 
 ## Local setup
 
@@ -100,6 +100,11 @@ Seeded by `DevUserSeeder` only when `APP_ENV` is `local` or `testing`. Fictional
 | EMPLOYEE | employee@procurement.test | password |
 | PROCUREMENT | procurement@procurement.test | password |
 | MANAGER | manager@procurement.test | password |
+| MANAGER | manager2@procurement.test | password |
+
+The second Manager ("Dev Manager Two") exists so that assignment can be tried locally. To add only that account
+to an existing development database, leaving every other user and request as it is (idempotent):
+`php artisan db:seed --class=DevSecondManagerSeeder`.
 
 ## Where things live
 
