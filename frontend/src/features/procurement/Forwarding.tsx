@@ -7,10 +7,12 @@ import { ApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { StaffRequestDetail } from '@/lib/api/types';
 import { formatDateTime } from '@/lib/labels';
+import { ManagerSelect } from './Assignment';
 import { isStale } from './Quotations';
 
 /**
- * Select a quotation, give the reason, and forward the request to the Manager. The body names
+ * Select a quotation, give the reason, choose the responsible Manager, and forward. Only that
+ * Manager will be able to approve or reject the request. The body names
  * the quotation revision this screen shows: if the quotations changed since, the API refuses
  * (409 QUOTATIONS_CHANGED) and the user must review the latest list and forward again. This
  * form never retries on its own with a newer revision.
@@ -26,6 +28,7 @@ export function ForwardForm({
 }) {
   const [selected, setSelected] = useState<number | null>(null);
   const [reason, setReason] = useState('');
+  const [managerId, setManagerId] = useState<number | null>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [problem, setProblem] = useState<unknown>(null);
   const [pending, setPending] = useState(false);
@@ -42,6 +45,7 @@ export function ForwardForm({
           selected_quotation_id: selected,
           recommendation_reason: reason,
           expected_quotation_revision: request.quotation_revision,
+          assigned_manager_id: managerId,
         }),
       );
     } catch (error) {
@@ -95,6 +99,14 @@ export function ForwardForm({
           <FieldError id="recommendation-reason-error" messages={errors.recommendation_reason} />
         </div>
 
+        <ManagerSelect
+          id="forward-manager"
+          label="Manager who decides"
+          value={managerId}
+          onChange={setManagerId}
+          errors={errors.assigned_manager_id}
+        />
+
         <p className="muted">
           You are forwarding quotation revision {request.quotation_revision}. After forwarding, the quotations can no
           longer be changed.
@@ -110,7 +122,10 @@ export function ForwardForm({
   );
 }
 
-/** What was forwarded, read-only. Supplier and amount come from the copy taken at forwarding. */
+/**
+ * What was forwarded, read-only. Supplier and amount come from the copy taken at forwarding. The
+ * Manager shown is the CURRENT one; if Procurement changed it, the one chosen at forwarding is noted.
+ */
 export function ForwardingSummary({
   request,
   heading = 'Forwarded to the Manager',
@@ -125,6 +140,8 @@ export function ForwardingSummary({
   const quotation = request.quotations.find((q) => q.id === forwarding.selected_quotation_id);
   const supplier = snapshot?.supplier_name ?? quotation?.supplier_name;
   const amount = snapshot ? `${snapshot.total_amount} ${snapshot.currency}` : quotation && `${quotation.total_amount} ${quotation.currency}`;
+  const current = request.assigned_manager;
+  const original = snapshot?.assigned_manager ?? null;
 
   return (
     <section className="card forwarded" aria-labelledby="forwarded-heading">
@@ -144,6 +161,13 @@ export function ForwardingSummary({
               {' · '}
               <time dateTime={forwarding.forwarded_at}>{formatDateTime(forwarding.forwarded_at)}</time>
             </>
+          )}
+        </dd>
+        <dt>Manager who decides</dt>
+        <dd>
+          {current?.name ?? <span className="muted">Not assigned</span>}
+          {original && original.id !== current?.id && (
+            <span className="muted"> (forwarded to {original.name})</span>
           )}
         </dd>
         <dt>Quotation revision</dt>

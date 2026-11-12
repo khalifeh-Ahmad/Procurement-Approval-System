@@ -5,7 +5,18 @@ export type Role = 'EMPLOYEE' | 'PROCUREMENT' | 'MANAGER';
 
 export type RequestStatus = 'DRAFT' | 'SUBMITTED' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED';
 
-export type AuditEvent = 'CREATED' | 'SUBMITTED' | 'FORWARDED' | 'APPROVED' | 'REJECTED';
+/** Staff history events. The two Manager assignment events do not change the status and may repeat. */
+export type AuditEvent =
+  | 'CREATED'
+  | 'SUBMITTED'
+  | 'FORWARDED'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'MANAGER_ASSIGNED'
+  | 'MANAGER_REASSIGNED';
+
+/** The Employee sees both Manager assignment events as one generic event, without names or reason. */
+export type EmployeeAuditEvent = Exclude<AuditEvent, 'MANAGER_ASSIGNED' | 'MANAGER_REASSIGNED'> | 'MANAGER_ASSIGNMENT_CHANGED';
 
 export interface User {
   id: number;
@@ -22,7 +33,7 @@ export interface Item {
 
 /** Employee history entry (§3.1): actor role only, never a name or forwarding detail. */
 export interface EmployeeHistoryEntry {
-  event: AuditEvent;
+  event: EmployeeAuditEvent;
   from_status: RequestStatus | null;
   to_status: RequestStatus;
   actor_role: Role;
@@ -83,6 +94,12 @@ export interface DraftInput {
 
 // ---- Staff (Procurement/Manager) shapes, §3.2–3.4. Never used by Employee screens. ----
 
+/** A user named in staff responses (the assigned Manager, a Manager to choose from). */
+export interface UserRef {
+  id: number;
+  name: string;
+}
+
 export interface Actor {
   id: number;
   name: string;
@@ -115,6 +132,15 @@ export interface ForwardingSnapshot {
   currency: string;
   recommendation_reason: string;
   quotation_revision: number;
+  /** The Manager chosen at forwarding; null on requests forwarded before Managers were assigned. */
+  assigned_manager: UserRef | null;
+}
+
+/** Details of a MANAGER_ASSIGNED / MANAGER_REASSIGNED entry. Staff-only, the reason included. */
+export interface AssignmentChange {
+  previous_manager: UserRef | null;
+  assigned_manager: UserRef;
+  reason: string;
 }
 
 export interface StaffHistoryEntry {
@@ -125,6 +151,7 @@ export interface StaffHistoryEntry {
   occurred_at: string;
   note: string | null;
   forwarding_snapshot: ForwardingSnapshot | null;
+  assignment: AssignmentChange | null;
 }
 
 export interface StaffDecision {
@@ -141,6 +168,8 @@ export interface StaffRequestDetail {
   currency: string | null;
   status: RequestStatus;
   owner: { id: number; name: string };
+  /** The CURRENT responsible Manager: only they may decide. Null before forwarding and on legacy requests. */
+  assigned_manager: UserRef | null;
   items: Item[];
   /** +1 on every quotation create/edit/delete; forwarding must name the revision the user saw. */
   quotation_revision: number;
@@ -159,6 +188,7 @@ export interface StaffRequestSummary {
   status: RequestStatus;
   currency: string | null;
   owner: { id: number; name: string };
+  assigned_manager: UserRef | null;
   created_at: string;
   updated_at: string;
 }
@@ -189,6 +219,17 @@ export interface ForwardInput {
   recommendation_reason: string;
   /** The `quotation_revision` the user last saw. A mismatch is 409 QUOTATIONS_CHANGED. */
   expected_quotation_revision: number;
+  /** null when no Manager is chosen; the API reports it as a field error. */
+  assigned_manager_id: number | null;
+}
+
+/** Assign or change the Manager of a PENDING_APPROVAL request (Procurement only). */
+export interface AssignmentInput {
+  assigned_manager_id: number | null;
+  /** The current Manager this screen shows (null if none). A mismatch is 409 ASSIGNMENT_CHANGED. */
+  expected_assigned_manager_id: number | null;
+  /** Internal: staff see it in the history, the requester never does. */
+  reason: string;
 }
 
 /** Approve body: the comment is optional; blank is stored as null. Visible to the requester. */

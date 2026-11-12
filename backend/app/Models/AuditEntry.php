@@ -21,8 +21,9 @@ class AuditEntry extends Model
 
     protected $guarded = ['*'];
 
-    // Staff-only FORWARDED snapshot (AC6.2): never serialised by accident.
-    protected $hidden = ['restricted_details'];
+    // Staff-only details (AC6.2): the FORWARDED snapshot, the assignment reason and the Managers
+    // of an assignment change. Never serialised by accident.
+    protected $hidden = ['restricted_details', 'previous_manager_id', 'assigned_manager_id'];
 
     protected function casts(): array
     {
@@ -65,11 +66,43 @@ class AuditEntry extends Model
         return $entry;
     }
 
+    /**
+     * MANAGER_ASSIGNED (no previous Manager) or MANAGER_REASSIGNED. The status does not change. The
+     * reason is internal: it goes to restricted_details, never to the Employee-visible note.
+     */
+    public static function recordAssignment(PurchaseRequest $request, ?User $previous, User $assigned, User $actor, string $reason): self
+    {
+        $entry = new self;
+        $entry->purchase_request_id = $request->id;
+        $entry->event = $previous === null ? AuditEvent::ManagerAssigned : AuditEvent::ManagerReassigned;
+        $entry->from_status = $request->status;
+        $entry->to_status = $request->status;
+        $entry->actor_id = $actor->id;
+        $entry->actor_role = $actor->role;
+        $entry->note = null;
+        $entry->restricted_details = ['reason' => $reason];
+        $entry->previous_manager_id = $previous?->id;
+        $entry->assigned_manager_id = $assigned->id;
+        $entry->save();
+
+        return $entry;
+    }
+
     /** The only columns an Employee response may be built from (AC6.1, AC6.2). */
     public const EMPLOYEE_COLUMNS = ['id', 'purchase_request_id', 'event', 'from_status', 'to_status', 'actor_role', 'occurred_at', 'note'];
 
     public function actor(): BelongsTo
     {
         return $this->belongsTo(User::class, 'actor_id');
+    }
+
+    public function previousManager(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'previous_manager_id');
+    }
+
+    public function assignedManager(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'assigned_manager_id');
     }
 }

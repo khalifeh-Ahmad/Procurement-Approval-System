@@ -9,7 +9,11 @@ export const accounts = {
   employee: 'employee@procurement.test',
   procurement: 'procurement@procurement.test',
   manager: 'manager@procurement.test',
+  manager2: 'manager2@procurement.test',
 };
+
+/** DevUserSeeder names of the two Managers. */
+export const managerNames = { manager: 'Dev Manager', manager2: 'Dev Manager Two' };
 
 export class ApiSession {
   private constructor(private readonly ctx: APIRequestContext) {}
@@ -42,4 +46,12 @@ export class ApiSession {
   dispose() {
     return this.ctx.dispose();
   }
+}
+
+/** A Manager's user id, as Procurement sees it in GET /api/managers. */
+export async function managerId(procurement: ApiSession, name: string): Promise<number> {
+  const managers: { id: number; name: string }[] = (await procurement.call('GET', '/api/managers')).data;
+  const found = managers.find((m) => m.name === name);
+  if (!found) throw new Error(`No Manager named ${name}`);
+  return found.id;
 }

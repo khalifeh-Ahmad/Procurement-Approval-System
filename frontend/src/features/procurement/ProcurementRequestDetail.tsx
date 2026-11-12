@@ -8,6 +8,7 @@ import { ApiError } from '@/lib/api/client';
 import { formatDateTime } from '@/lib/labels';
 import { DecisionPanel } from '@/features/requests/DecisionPanel';
 import { ItemsTable } from '@/features/requests/ItemsTable';
+import { AssignmentPanel } from './Assignment';
 import { ForwardForm, ForwardingSummary } from './Forwarding';
 import { Quotations } from './Quotations';
 import { StaffHistory } from '@/features/staff/StaffHistory';
@@ -109,6 +110,18 @@ export function ProcurementRequestDetail({ id }: { id: number }) {
         request.allowed_actions.includes('add_quotation') && (
           <p className="notice notice-info">Add at least one quotation before forwarding the request to the Manager.</p>
         )
+      )}
+
+      {request.allowed_actions.includes('assign_manager') && (
+        <AssignmentPanel
+          key={request.assigned_manager?.id ?? 'none'}
+          request={request}
+          onAssigned={(updated) => {
+            setStale(null);
+            replace(updated);
+          }}
+          onStale={showStale}
+        />
       )}
 
       <StaffHistory entries={request.history} />

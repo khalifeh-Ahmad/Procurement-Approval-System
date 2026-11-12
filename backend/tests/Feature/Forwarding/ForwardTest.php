@@ -21,6 +21,8 @@ class ForwardTest extends TestCase
 
     private User $procurement;
 
+    private User $manager;
+
     private Supplier $supplierB;
 
     private PurchaseRequest $request;
@@ -34,6 +36,7 @@ class ForwardTest extends TestCase
 
         $this->owner = $this->employee();
         $this->procurement = $this->procurement();
+        $this->manager = $this->manager();
         $this->request = $this->submittedRequestWithHistory($this->owner);
 
         $supplierA = $this->supplier('Supplier A');
@@ -69,6 +72,7 @@ class ForwardTest extends TestCase
             'selected_quotation_id' => $this->quotationIds[1],
             'recommendation_reason' => 'Lowest price, 5-day delivery',
             'expected_quotation_revision' => 2,
+            'assigned_manager_id' => $this->manager->id,
         ], $overrides);
     }
 
@@ -100,7 +104,9 @@ class ForwardTest extends TestCase
         $response->assertJsonPath('data.id', $this->request->id)
             ->assertJsonPath('data.status', 'PENDING_APPROVAL')
             ->assertJsonPath('data.quotation_revision', 2)
-            ->assertJsonPath('data.allowed_actions', [])
+            // No quotation actions any more; Procurement may only change the Manager.
+            ->assertJsonPath('data.allowed_actions', ['assign_manager'])
+            ->assertJsonPath('data.assigned_manager', ['id' => $this->manager->id, 'name' => $this->manager->name])
             ->assertJsonCount(2, 'data.quotations');
 
         $this->assertSame([
@@ -128,13 +134,16 @@ class ForwardTest extends TestCase
                 'currency' => 'EUR',
                 'recommendation_reason' => 'Lowest price, 5-day delivery',
                 'quotation_revision' => 2,
+                'assigned_manager' => ['id' => $this->manager->id, 'name' => $this->manager->name],
             ],
+            'assignment' => null,
         ], $history[2]);
 
         $row = $this->request->fresh();
         $this->assertSame(RequestStatus::PendingApproval, $row->status);
         $this->assertSame($this->quotationIds[1], $row->selected_quotation_id);
         $this->assertSame('Lowest price, 5-day delivery', $row->recommendation_reason);
+        $this->assertSame($this->manager->id, $row->assigned_manager_id);
         $this->assertSame(2, $row->quotation_revision, 'Forwarding does not change the revision');
 
         $forwarded = AuditEntry::query()->where('purchase_request_id', $this->request->id)->where('event', 'FORWARDED')->get();
@@ -159,16 +168,19 @@ class ForwardTest extends TestCase
         $this->assertSame('Lowest price, 5-day delivery', $snapshot['recommendation_reason']);
     }
 
-    public function test_managers_see_the_forwarding_and_are_offered_only_the_decision(): void
+    public function test_managers_see_the_forwarding_and_only_the_assigned_one_is_offered_the_decision(): void
     {
         $this->forward()->assertOk();
 
-        $this->actingAs($this->manager())->getJson("/api/requests/{$this->request->id}")
-            ->assertOk()
-            ->assertJsonPath('data.status', 'PENDING_APPROVAL')
-            ->assertJsonPath('data.forwarding.selected_quotation_id', $this->quotationIds[1])
-            ->assertJsonPath('data.forwarding.recommendation_reason', 'Lowest price, 5-day delivery')
-            ->assertJsonPath('data.allowed_actions', ['approve', 'reject']);
+        foreach ([[$this->manager, ['approve', 'reject']], [$this->manager(), []]] as [$viewer, $actions]) {
+            $this->actingAs($viewer)->getJson("/api/requests/{$this->request->id}")
+                ->assertOk()
+                ->assertJsonPath('data.status', 'PENDING_APPROVAL')
+                ->assertJsonPath('data.assigned_manager.id', $this->manager->id)
+                ->assertJsonPath('data.forwarding.selected_quotation_id', $this->quotationIds[1])
+                ->assertJsonPath('data.forwarding.recommendation_reason', 'Lowest price, 5-day delivery')
+                ->assertJsonPath('data.allowed_actions', $actions);
+        }
     }
 
     public function test_a_submitted_request_shows_null_forwarding_and_offers_forward(): void

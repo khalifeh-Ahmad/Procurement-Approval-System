@@ -21,6 +21,8 @@ const rejected = draft({
     { event: 'CREATED', from_status: null, to_status: 'DRAFT', actor_role: 'EMPLOYEE', occurred_at: '2026-09-28T08:00:00Z', note: null },
     { event: 'SUBMITTED', from_status: 'DRAFT', to_status: 'SUBMITTED', actor_role: 'EMPLOYEE', occurred_at: '2026-09-28T08:20:11Z', note: null },
     { event: 'FORWARDED', from_status: 'SUBMITTED', to_status: 'PENDING_APPROVAL', actor_role: 'PROCUREMENT', occurred_at: '2026-09-30T13:05:40Z', note: null },
+    // A Manager change, as the Employee receives it: generic, role only, no names or reason.
+    { event: 'MANAGER_ASSIGNMENT_CHANGED', from_status: 'PENDING_APPROVAL', to_status: 'PENDING_APPROVAL', actor_role: 'PROCUREMENT', occurred_at: '2026-10-01T08:00:00Z', note: null },
     { event: 'REJECTED', from_status: 'PENDING_APPROVAL', to_status: 'REJECTED', actor_role: 'MANAGER', occurred_at: '2026-10-02T09:14:03Z', note: 'Over budget.\n<b>Ask again in Q1</b>' },
   ],
 });
@@ -52,11 +54,13 @@ describe('RequestDetail', () => {
       'Draft created',
       'Submitted',
       'Forwarded for approval',
+      'Approver changed',
       'Rejected',
     ]);
     expect(entries[2]).toHaveTextContent('by Procurement');
-    expect(entries[3]).toHaveTextContent('by Manager');
-    expect(entries[3]).toHaveTextContent('Ask again in Q1');
+    expect(entries[3]).toHaveTextContent('by Procurement');
+    expect(entries[4]).toHaveTextContent('by Manager');
+    expect(entries[4]).toHaveTextContent('Ask again in Q1');
   });
 
   it('offers edit and submit only when the backend lists them, and shows the result', async () => {

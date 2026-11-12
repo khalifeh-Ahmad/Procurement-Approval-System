@@ -39,6 +39,8 @@ class ForwardLockTest extends TestCase
 
     private User $procurement;
 
+    private User $manager;
+
     private int $lockWaitTimeout;
 
     protected function setUp(): void
@@ -51,6 +53,7 @@ class ForwardLockTest extends TestCase
 
         $owner = $this->employee();
         $this->procurement = $this->procurement();
+        $this->manager = $this->manager();
         $this->request = $this->requestIn(RequestStatus::Submitted, $owner);
         AuditEntry::record($this->request, AuditEvent::Submitted, RequestStatus::Draft, RequestStatus::Submitted, $owner);
         $this->quotation = $this->quotationOn($this->request, $this->supplier());
@@ -83,6 +86,7 @@ class ForwardLockTest extends TestCase
                 'selected_quotation_id' => $this->quotation->id,
                 'recommendation_reason' => 'Only one',
                 'expected_quotation_revision' => 0,
+                'assigned_manager_id' => $this->manager->id,
             ]);
             $this->fail('The forward did not wait for the row lock.');
         } catch (QueryException $e) {
@@ -99,6 +103,7 @@ class ForwardLockTest extends TestCase
             $this->assertSame('SUBMITTED', $row->status);
             $this->assertNull($row->selected_quotation_id);
             $this->assertNull($row->recommendation_reason);
+            $this->assertNull($row->assigned_manager_id);
             $this->assertSame(0, $connection->table('audit_entries')->where('event', 'FORWARDED')->count());
         }
 
@@ -107,8 +112,10 @@ class ForwardLockTest extends TestCase
             'selected_quotation_id' => $this->quotation->id,
             'recommendation_reason' => 'Only one',
             'expected_quotation_revision' => 0,
+            'assigned_manager_id' => $this->manager->id,
         ]);
         $this->assertSame('PENDING_APPROVAL', $this->holder->table('purchase_requests')->where('id', $this->request->id)->value('status'));
+        $this->assertSame($this->manager->id, $this->holder->table('purchase_requests')->where('id', $this->request->id)->value('assigned_manager_id'));
     }
 
     public function test_a_forward_committed_by_another_session_is_seen_under_the_lock(): void
@@ -134,6 +141,7 @@ class ForwardLockTest extends TestCase
                 'selected_quotation_id' => $this->quotation->id,
                 'recommendation_reason' => 'Second',
                 'expected_quotation_revision' => 0,
+                'assigned_manager_id' => $this->manager->id,
             ]);
             $this->fail('The second forward was accepted.');
         } catch (RequestStateConflict $e) {

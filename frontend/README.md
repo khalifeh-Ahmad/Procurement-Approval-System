@@ -7,6 +7,9 @@
 - Manager (slice 7, `/manager`): requests awaiting a decision (other statuses through the filter), the request
   with its quotations and Procurement's recommendation, approve with an optional comment or reject with a
   required reason, and the final decision read-only.
+- Manager assignment (slice 8): Procurement chooses the responsible Manager when forwarding, and can assign or
+  change it later with an internal reason. Managers start on the requests assigned to them; they can read every
+  request, but only the assigned Manager is offered approve/reject. The requester sees only "Approver changed".
 
 The API is the Laravel app in `../backend`; its contract is `../docs/api-contract.md`.
 
@@ -24,7 +27,7 @@ npm run dev                  # http://localhost:3000
 
 Open `http://localhost:3000`, not `127.0.0.1:3000`: the session and XSRF cookies are per host.
 Log in with a development account from `../backend/README.md` (Employee: `employee@procurement.test`,
-Procurement: `procurement@procurement.test`, Manager: `manager@procurement.test`). Each role lands on its own screens.
+Procurement: `procurement@procurement.test`, Managers: `manager@procurement.test`, `manager2@procurement.test`). Each role lands on its own screens.
 
 ## Checks
 
@@ -115,6 +118,12 @@ suite rebuilds it.
   the screen says the decision was not recorded, loads the latest request, and shows its actual status and
   decision, with the text the Manager typed so it is not lost. It never resends, and never tries the other
   decision instead.
+- **Reassigned while open.** If Procurement gave the request to another Manager while the page was open, the
+  decision is refused (403 `NOT_ASSIGNED_MANAGER`). The screen handles it like a stale screen: it says who decides
+  now, keeps the typed text, and never resends.
+- **Changing the Manager.** The assignment form sends the Manager the screen shows as
+  `expected_assigned_manager_id`. If someone changed it meanwhile (409 `ASSIGNMENT_CHANGED`), the latest request
+  is loaded and the user chooses again.
 
 ## Production domains (required for login to work)
 

@@ -18,6 +18,8 @@ vi.mock('@/lib/api/endpoints', () => ({
     updateQuotation: vi.fn(),
     deleteQuotation: vi.fn(),
     forward: vi.fn(),
+    listManagers: vi.fn(),
+    assignManager: vi.fn(),
   },
 }));
 
@@ -30,6 +32,7 @@ function forwardedFrom(request: StaffRequestDetail): StaffRequestDetail {
     ...request,
     status: 'PENDING_APPROVAL',
     allowed_actions: [],
+    assigned_manager: { id: 3, name: 'Dev Manager' },
     forwarding: {
       selected_quotation_id: 701,
       recommendation_reason: 'Lowest price, 5-day delivery',
@@ -52,7 +55,9 @@ function forwardedFrom(request: StaffRequestDetail): StaffRequestDetail {
           currency: 'EUR',
           recommendation_reason: 'Lowest price, 5-day delivery',
           quotation_revision: request.quotation_revision,
+          assigned_manager: { id: 3, name: 'Dev Manager' },
         },
+        assignment: null,
       },
     ],
   };
@@ -69,6 +74,11 @@ describe('ProcurementRequestDetail', () => {
       data: [supplier({ id: 10, name: 'Supplier A' }), supplier({ id: 12, name: 'Supplier C' })],
       meta: { current_page: 1, last_page: 1, per_page: 25, total: 2 },
     });
+    vi.mocked(api.listManagers).mockResolvedValue([
+      { id: 3, name: 'Dev Manager' },
+      { id: 4, name: 'Dev Manager Two' },
+    ]);
+    vi.mocked(api.assignManager).mockReset();
   });
 
   it('shows the submitted request with staff details, quotations as decimal strings and the revision', async () => {
@@ -186,18 +196,23 @@ describe('ProcurementRequestDetail', () => {
 
     await userEvent.click(await within(await screen.findByRole('form', { name: 'Forward to the Manager' })).findByLabelText(/Supplier B/));
     await userEvent.type(within(forwardForm()).getByLabelText('Recommendation reason'), 'Lowest price, 5-day delivery');
+    const manager = within(forwardForm()).getByLabelText('Manager who decides');
+    await within(manager).findByRole('option', { name: 'Dev Manager Two' });
+    await userEvent.selectOptions(manager, 'Dev Manager');
     await userEvent.click(within(forwardForm()).getByRole('button', { name: 'Forward to Manager' }));
 
     expect(api.forward).toHaveBeenCalledWith(42, {
       selected_quotation_id: 701,
       recommendation_reason: 'Lowest price, 5-day delivery',
       expected_quotation_revision: 2,
+      assigned_manager_id: 3,
     });
 
     const summary = await screen.findByRole('region', { name: 'Forwarded to the Manager' });
     expect(summary).toHaveTextContent('Supplier B — 2950.00 EUR');
     expect(summary).toHaveTextContent('Lowest price, 5-day delivery');
     expect(summary).toHaveTextContent('Dev Procurement');
+    expect(summary).toHaveTextContent(/Manager who decides\s*Dev Manager/);
     expect(screen.getByText('Pending approval', { selector: '.badge' })).toBeInTheDocument();
     expect(screen.queryByRole('form', { name: 'Forward to the Manager' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Edit the quotation|Delete the quotation|Add quotation/ })).not.toBeInTheDocument();
@@ -239,13 +254,22 @@ describe('ProcurementRequestDetail', () => {
       new ApiError(422, 'VALIDATION_FAILED', 'The given data was invalid.', {
         selected_quotation_id: ['The selected quotation id field is required.'],
         recommendation_reason: ['The recommendation reason field is required.'],
+        assigned_manager_id: ['The assigned manager id field is required.'],
       }),
     );
     render(<ProcurementRequestDetail id={42} />);
 
     await userEvent.click(await within(await screen.findByRole('form', { name: 'Forward to the Manager' })).findByRole('button', { name: 'Forward to Manager' }));
 
-    expect(api.forward).toHaveBeenCalledWith(42, { selected_quotation_id: null, recommendation_reason: '', expected_quotation_revision: 2 });
+    expect(api.forward).toHaveBeenCalledWith(42, {
+      selected_quotation_id: null,
+      recommendation_reason: '',
+      expected_quotation_revision: 2,
+      assigned_manager_id: null,
+    });
+    expect(await within(forwardForm()).findByLabelText('Manager who decides')).toHaveAccessibleDescription(
+      'The assigned manager id field is required.',
+    );
     expect(await within(forwardForm()).findByLabelText('Recommendation reason')).toHaveAccessibleDescription(
       'The recommendation reason field is required.',
     );
@@ -269,6 +293,147 @@ describe('ProcurementRequestDetail', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Quotations are locked because the request has been forwarded.');
     expect(await screen.findByRole('region', { name: 'Forwarded to the Manager' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Delete the quotation/ })).not.toBeInTheDocument();
+  });
+
+  describe('Manager assignment', () => {
+    const pending = (overrides: Partial<StaffRequestDetail> = {}): StaffRequestDetail => ({
+      ...forwardedFrom(quoted),
+      allowed_actions: ['assign_manager'],
+      ...overrides,
+    });
+    const assignmentForm = (name: string) => screen.getByRole('form', { name });
+
+    it('changes the Manager with an internal reason, naming the Manager this screen shows', async () => {
+      const request = pending();
+      vi.mocked(api.getStaffRequest).mockResolvedValue(request);
+      const reassigned = pending({
+        assigned_manager: { id: 4, name: 'Dev Manager Two' },
+        history: [
+          ...request.history,
+          {
+            event: 'MANAGER_REASSIGNED',
+            from_status: 'PENDING_APPROVAL',
+            to_status: 'PENDING_APPROVAL',
+            actor: { id: 2, name: 'Dev Procurement', role: 'PROCUREMENT' },
+            occurred_at: '2026-10-01T08:00:00Z',
+            note: null,
+            forwarding_snapshot: null,
+            assignment: {
+              previous_manager: { id: 3, name: 'Dev Manager' },
+              assigned_manager: { id: 4, name: 'Dev Manager Two' },
+              reason: 'On leave until 3 Dec',
+            },
+          },
+        ],
+      });
+      vi.mocked(api.assignManager).mockResolvedValue(reassigned);
+      render(<ProcurementRequestDetail id={42} />);
+
+      const panel = await screen.findByRole('region', { name: 'Responsible Manager' });
+      expect(panel).toHaveTextContent('Only Dev Manager can approve or reject this request.');
+      await userEvent.click(within(panel).getByRole('button', { name: 'Change Manager' }));
+
+      const form = assignmentForm('Change the Manager');
+      const select = within(form).getByLabelText('New Manager');
+      await within(select).findByRole('option', { name: 'Dev Manager Two' });
+      // The current Manager is not offered.
+      expect(within(select).queryByRole('option', { name: 'Dev Manager' })).not.toBeInTheDocument();
+      expect(within(form).getByLabelText('Reason')).toHaveAccessibleDescription(
+        'Internal: shown to staff in the history, never to the requester.',
+      );
+      await userEvent.selectOptions(select, 'Dev Manager Two');
+      await userEvent.type(within(form).getByLabelText('Reason'), 'On leave until 3 Dec');
+      await userEvent.click(within(form).getByRole('button', { name: 'Change Manager' }));
+
+      expect(api.assignManager).toHaveBeenCalledWith(42, {
+        assigned_manager_id: 4,
+        expected_assigned_manager_id: 3,
+        reason: 'On leave until 3 Dec',
+      });
+      await waitFor(() =>
+        expect(screen.getByRole('region', { name: 'Responsible Manager' })).toHaveTextContent(
+          'Only Dev Manager Two can approve or reject this request.',
+        ),
+      );
+      expect(screen.getByRole('region', { name: 'Forwarded to the Manager' })).toHaveTextContent(
+        /Dev Manager Two \(forwarded to Dev Manager\)/,
+      );
+      const history = screen.getByRole('region', { name: 'History' });
+      expect(history).toHaveTextContent('Manager changed');
+      expect(history).toHaveTextContent('Dev Manager → Dev Manager Two');
+      expect(history).toHaveTextContent('Reason: On leave until 3 Dec');
+    });
+
+    it('asks for a Manager on a request forwarded before Managers were assigned', async () => {
+      vi.mocked(api.getStaffRequest).mockResolvedValue(pending({ assigned_manager: null }));
+      vi.mocked(api.assignManager).mockResolvedValue(pending({ assigned_manager: { id: 4, name: 'Dev Manager Two' } }));
+      render(<ProcurementRequestDetail id={42} />);
+
+      const panel = await screen.findByRole('region', { name: 'Assign a Manager' });
+      expect(panel).toHaveTextContent('No one can approve or reject it until you assign a Manager.');
+      const form = assignmentForm('Assign a Manager');
+      await within(within(form).getByLabelText('Manager')).findByRole('option', { name: 'Dev Manager' });
+      await userEvent.selectOptions(within(form).getByLabelText('Manager'), 'Dev Manager Two');
+      await userEvent.type(within(form).getByLabelText('Reason'), 'Legacy request');
+      await userEvent.click(within(form).getByRole('button', { name: 'Assign Manager' }));
+
+      expect(api.assignManager).toHaveBeenCalledWith(42, {
+        assigned_manager_id: 4,
+        expected_assigned_manager_id: null,
+        reason: 'Legacy request',
+      });
+      expect(await screen.findByRole('region', { name: 'Responsible Manager' })).toHaveTextContent('Only Dev Manager Two');
+    });
+
+    it('on ASSIGNMENT_CHANGED shows the conflict, loads the latest assignment and does not retry', async () => {
+      vi.mocked(api.getStaffRequest)
+        .mockResolvedValueOnce(pending())
+        .mockResolvedValueOnce(pending({ assigned_manager: { id: 4, name: 'Dev Manager Two' } }));
+      vi.mocked(api.assignManager).mockRejectedValue(
+        new ApiError(409, 'ASSIGNMENT_CHANGED', 'The assigned Manager has changed; review and retry.', {}, {
+          current_status: 'PENDING_APPROVAL',
+        }),
+      );
+      render(<ProcurementRequestDetail id={42} />);
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Change Manager' }));
+      const form = assignmentForm('Change the Manager');
+      await within(within(form).getByLabelText('New Manager')).findByRole('option', { name: 'Dev Manager Two' });
+      await userEvent.selectOptions(within(form).getByLabelText('New Manager'), 'Dev Manager Two');
+      await userEvent.type(within(form).getByLabelText('Reason'), 'Leave');
+      await userEvent.click(within(form).getByRole('button', { name: 'Change Manager' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('The assigned Manager has changed; review and retry.');
+      await waitFor(() =>
+        expect(screen.getByRole('region', { name: 'Responsible Manager' })).toHaveTextContent(
+          'Only Dev Manager Two can approve or reject this request.',
+        ),
+      );
+      expect(api.assignManager).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows a missing reason next to the field and keeps the form', async () => {
+      vi.mocked(api.getStaffRequest).mockResolvedValue(pending());
+      vi.mocked(api.assignManager).mockRejectedValue(
+        new ApiError(422, 'VALIDATION_FAILED', 'The given data was invalid.', { reason: ['The reason field is required.'] }),
+      );
+      render(<ProcurementRequestDetail id={42} />);
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Change Manager' }));
+      const form = assignmentForm('Change the Manager');
+      await userEvent.click(within(form).getByRole('button', { name: 'Change Manager' }));
+
+      expect(await within(form).findByLabelText('Reason')).toHaveAccessibleDescription(/The reason field is required\./);
+      expect(api.getStaffRequest).toHaveBeenCalledTimes(1);
+    });
+
+    it('offers no assignment without assign_manager in allowed_actions', async () => {
+      vi.mocked(api.getStaffRequest).mockResolvedValue(pending({ allowed_actions: [] }));
+      render(<ProcurementRequestDetail id={42} />);
+
+      await screen.findByRole('region', { name: 'Forwarded to the Manager' });
+      expect(screen.queryByRole('region', { name: /Responsible Manager|Assign a Manager/ })).not.toBeInTheDocument();
+    });
   });
 
   it('says "not found" for an unknown request', async () => {

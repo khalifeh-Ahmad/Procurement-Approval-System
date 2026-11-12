@@ -1,9 +1,11 @@
 <?php
 
+use App\Http\Controllers\AssignmentController;
 use App\Http\Controllers\Auth\SessionController;
 use App\Http\Controllers\CurrencyController;
 use App\Http\Controllers\DecisionController;
 use App\Http\Controllers\ForwardController;
+use App\Http\Controllers\ManagerController;
 use App\Http\Controllers\PurchaseRequestController;
 use App\Http\Controllers\QuotationController;
 use App\Http\Controllers\SupplierController;
@@ -43,9 +45,14 @@ Route::middleware('auth:sanctum')->group(function () {
         });
 
         Route::post('/requests/{purchaseRequest}/forward', ForwardController::class);
+
+        // The Manager is chosen when forwarding; afterwards only Procurement may assign or change it.
+        Route::get('/managers', ManagerController::class);
+        Route::post('/requests/{purchaseRequest}/assignment', AssignmentController::class);
     });
 
-    // Only Managers decide. One decision level: approve or reject a PENDING_APPROVAL request.
+    // Only Managers decide, and only on requests assigned to them (checked under the row lock).
+    // One decision level: approve or reject a PENDING_APPROVAL request.
     Route::middleware('role:MANAGER')->group(function () {
         Route::post('/requests/{purchaseRequest}/approve', [DecisionController::class, 'approve']);
         Route::post('/requests/{purchaseRequest}/reject', [DecisionController::class, 'reject']);

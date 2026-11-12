@@ -57,6 +57,7 @@ class DecisionTest extends TestCase
             'selected_quotation_id' => $this->quotationId,
             'recommendation_reason' => 'Secret recommendation text',
             'expected_quotation_revision' => 1,
+            'assigned_manager_id' => $this->manager->id,
         ])->assertOk();
 
         return $request->fresh();
@@ -112,7 +113,7 @@ class DecisionTest extends TestCase
 
         $this->assertSame(['CREATED', 'SUBMITTED', 'FORWARDED', 'APPROVED'], array_column($data['history'], 'event'));
         $this->assertSame(
-            ['event' => 'APPROVED', 'from_status' => 'PENDING_APPROVAL', 'to_status' => 'APPROVED', 'actor' => ['id' => $this->manager->id, 'name' => $this->manager->name, 'role' => 'MANAGER'], 'occurred_at' => $data['decision']['decided_at'], 'note' => 'OK for Q4', 'forwarding_snapshot' => null],
+            ['event' => 'APPROVED', 'from_status' => 'PENDING_APPROVAL', 'to_status' => 'APPROVED', 'actor' => ['id' => $this->manager->id, 'name' => $this->manager->name, 'role' => 'MANAGER'], 'occurred_at' => $data['decision']['decided_at'], 'note' => 'OK for Q4', 'forwarding_snapshot' => null, 'assignment' => null],
             $data['history'][3],
         );
 
@@ -407,9 +408,11 @@ class DecisionTest extends TestCase
         $this->assertSame('Secret recommendation text', $data['forwarding']['recommendation_reason']);
         $this->assertSame('Confidential Supplier Ltd', $data['history'][2]['forwarding_snapshot']['supplier_name']);
 
-        // No decision is offered on a request that is not pending, nor to Procurement.
+        // No decision is offered on a request that is not pending, nor to Procurement (who may only
+        // change the Manager), nor to a Manager who is not assigned.
         $this->actingAs($this->manager)->getJson("/api/requests/{$submitted->id}")->assertJsonPath('data.allowed_actions', []);
-        $this->actingAs($this->procurement)->getJson("/api/requests/{$this->request->id}")->assertJsonPath('data.allowed_actions', []);
+        $this->actingAs($this->procurement)->getJson("/api/requests/{$this->request->id}")->assertJsonPath('data.allowed_actions', ['assign_manager']);
+        $this->actingAs($this->manager())->getJson("/api/requests/{$this->request->id}")->assertJsonPath('data.allowed_actions', []);
     }
 
     public function test_decided_requests_offer_no_actions_to_anyone(): void
@@ -431,7 +434,8 @@ class DecisionTest extends TestCase
             $this->actingAs($this->procurement)->postJson("$base/quotations", ['supplier_id' => $this->supplier()->id, 'total_amount' => '1.00', 'currency' => 'EUR']),
             $this->actingAs($this->procurement)->patchJson("$base/quotations/{$this->quotationId}", ['total_amount' => '1.00']),
             $this->actingAs($this->procurement)->deleteJson("$base/quotations/{$this->quotationId}"),
-            $this->actingAs($this->procurement)->postJson("$base/forward", ['selected_quotation_id' => $this->quotationId, 'recommendation_reason' => 'Again', 'expected_quotation_revision' => 1]),
+            $this->actingAs($this->procurement)->postJson("$base/forward", ['selected_quotation_id' => $this->quotationId, 'recommendation_reason' => 'Again', 'expected_quotation_revision' => 1, 'assigned_manager_id' => $this->manager->id]),
+            $this->actingAs($this->procurement)->postJson("$base/assignment", ['assigned_manager_id' => $this->manager()->id, 'expected_assigned_manager_id' => $this->manager->id, 'reason' => 'Too late']),
         ];
 
         foreach ($responses as $response) {

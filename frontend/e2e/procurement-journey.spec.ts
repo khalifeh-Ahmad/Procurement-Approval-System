@@ -92,6 +92,7 @@ test('Employee submits, Procurement adds quotations and forwards, the request is
   await expect(forward).toContainText('You are forwarding quotation revision 3');
   await forward.getByLabel(new RegExp(supplierB)).check();
   await forward.getByLabel('Recommendation reason').fill('Lowest price, delivery in 5 days.');
+  await forward.getByLabel('Manager who decides').selectOption({ label: 'Dev Manager' });
   await forward.getByRole('button', { name: 'Forward to Manager' }).click();
 
   // 7. Pending approval, with the forwarding shown read-only.
@@ -100,6 +101,7 @@ test('Employee submits, Procurement adds quotations and forwards, the request is
   await expect(forwarded).toContainText(`${supplierB} — 2950.50 EUR`);
   await expect(forwarded).toContainText('Lowest price, delivery in 5 days.');
   await expect(forwarded).toContainText('Dev Procurement');
+  await expect(forwarded).toContainText(/Manager who decides\s*Dev Manager/);
   await expect(page.getByRole('form', { name: 'Forward to the Manager' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Add quotation|Edit the quotation|Delete the quotation/ })).toHaveCount(0);
   await page.reload();
@@ -139,6 +141,7 @@ test('Forwarding after someone else changed the quotations shows the conflict an
     const forward = page.getByRole('form', { name: 'Forward to the Manager' });
     await forward.getByLabel(new RegExp(first.data.name)).check();
     await forward.getByLabel('Recommendation reason').fill('Only offer so far.');
+    await forward.getByLabel('Manager who decides').selectOption({ label: 'Dev Manager' });
 
     // Meanwhile a colleague records a cheaper quotation (revision 2).
     await colleague.call('POST', `/api/requests/${id}/quotations`, { supplier_id: second.data.id, total_amount: '650.00', currency: 'EUR' });
@@ -151,6 +154,7 @@ test('Forwarding after someone else changed the quotations shows the conflict an
     await expect(page.locator('.badge').first()).toHaveText('Submitted'); // nothing was forwarded
     await expect(forward.getByLabel(new RegExp(first.data.name))).not.toBeChecked();
     await expect(forward.getByLabel('Recommendation reason')).toHaveValue('Only offer so far.');
+    await expect(forward.getByLabel('Manager who decides')).toHaveValue(/\d+/); // kept: not part of the conflict
 
     // The user reviews and forwards again, deliberately, with the new quotation.
     await forward.getByLabel(new RegExp(second.data.name)).check();

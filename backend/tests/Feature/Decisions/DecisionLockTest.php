@@ -43,7 +43,7 @@ class DecisionLockTest extends TestCase
         $this->lockWaitTimeout = (int) DB::scalar('select @@session.innodb_lock_wait_timeout');
 
         $this->manager = $this->manager();
-        $this->request = $this->requestIn(RequestStatus::PendingApproval);
+        $this->request = $this->requestIn(RequestStatus::PendingApproval, null, $this->manager);
     }
 
     protected function tearDown(): void

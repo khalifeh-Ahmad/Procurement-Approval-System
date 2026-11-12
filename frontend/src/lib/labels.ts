@@ -1,4 +1,4 @@
-import type { AuditEvent, RequestStatus, Role } from '@/lib/api/types';
+import type { AuditEvent, EmployeeAuditEvent, RequestStatus, Role } from '@/lib/api/types';
 
 // Display text only. Which actions are possible is never derived from these: the backend
 // sends `allowed_actions`, and enforces every action itself.
@@ -11,12 +11,16 @@ export const STATUS_LABELS: Record<RequestStatus, string> = {
   REJECTED: 'Rejected',
 };
 
-export const EVENT_LABELS: Record<AuditEvent, string> = {
+export const EVENT_LABELS: Record<AuditEvent | EmployeeAuditEvent, string> = {
   CREATED: 'Draft created',
   SUBMITTED: 'Submitted',
   FORWARDED: 'Forwarded for approval',
   APPROVED: 'Approved',
   REJECTED: 'Rejected',
+  MANAGER_ASSIGNED: 'Manager assigned',
+  MANAGER_REASSIGNED: 'Manager changed',
+  // What the requester sees for either of the two above: no names, no reason.
+  MANAGER_ASSIGNMENT_CHANGED: 'Approver changed',
 };
 
 export const ROLE_LABELS: Record<Role, string> = {

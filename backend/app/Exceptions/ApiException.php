@@ -21,4 +21,13 @@ class ApiException extends RuntimeException
     {
         return new self(403, 'FORBIDDEN_ROLE', 'Your role cannot perform this action.');
     }
+
+    /**
+     * A Manager may see every non-draft request but decide only those assigned to them. Unlike
+     * FORBIDDEN_ROLE, this is decided under the request row lock, after the state checks.
+     */
+    public static function notAssignedManager(): self
+    {
+        return new self(403, 'NOT_ASSIGNED_MANAGER', 'Only the Manager assigned to this request can decide it.');
+    }
 }

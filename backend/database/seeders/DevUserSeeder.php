@@ -8,7 +8,7 @@ use Illuminate\Database\Seeder;
 use RuntimeException;
 
 /**
- * Development-only accounts: one per role. Fictional names, reserved .test domain,
+ * Development-only accounts: one per role, and a second Manager. Fictional names, reserved .test domain,
  * and a shared throwaway password. Refuses to run outside local/testing.
  */
 class DevUserSeeder extends Seeder
@@ -25,6 +25,8 @@ class DevUserSeeder extends Seeder
             ['name' => 'Dev Employee', 'email' => 'employee@procurement.test', 'role' => Role::Employee],
             ['name' => 'Dev Procurement', 'email' => 'procurement@procurement.test', 'role' => Role::Procurement],
             ['name' => 'Dev Manager', 'email' => 'manager@procurement.test', 'role' => Role::Manager],
+            // A second Manager, so that assignment and "not your request" can be tried locally.
+            ['name' => 'Dev Manager Two', 'email' => 'manager2@procurement.test', 'role' => Role::Manager],
         ];
 
         foreach ($users as $user) {
