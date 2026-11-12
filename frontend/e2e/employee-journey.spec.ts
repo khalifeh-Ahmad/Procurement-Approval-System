@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ApiSession, accounts } from './support/api';
+import { ApiSession, accounts, managerId, managerNames } from './support/api';
 import { logIn, unique } from './support/ui';
 
 test('Employee logs in, drafts, fixes submit errors, submits and logs out', async ({ page }) => {
@@ -99,6 +99,7 @@ test('Employee sees the Manager’s rejection reason as plain text in the decisi
       selected_quotation_id: quoted.data.quotations[0].id,
       recommendation_reason: 'Only offer',
       expected_quotation_revision: quoted.data.quotation_revision,
+      assigned_manager_id: await managerId(procurement, managerNames.manager),
     });
     const forwarded = await employee.call('GET', `/api/requests/${id}`);
     expect(forwarded.data.status).toBe('PENDING_APPROVAL');
