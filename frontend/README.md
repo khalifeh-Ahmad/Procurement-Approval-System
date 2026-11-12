@@ -4,8 +4,11 @@
   create/edit with items, submit, status and Employee-visible history.
 - Procurement (slice 6, `/procurement`): submitted requests with staff details, supplier search/add/edit,
   quotation add/edit/delete, the quotation revision, and forwarding to the Manager.
+- Manager (slice 7, `/manager`): requests awaiting a decision (other statuses through the filter), the request
+  with its quotations and Procurement's recommendation, approve with an optional comment or reject with a
+  required reason, and the final decision read-only.
 
-No Manager screens yet: a Manager who logs in is told so. The API is the Laravel app in `../backend`; its contract is `../docs/api-contract.md`.
+The API is the Laravel app in `../backend`; its contract is `../docs/api-contract.md`.
 
 ## Local setup
 
@@ -21,7 +24,7 @@ npm run dev                  # http://localhost:3000
 
 Open `http://localhost:3000`, not `127.0.0.1:3000`: the session and XSRF cookies are per host.
 Log in with a development account from `../backend/README.md` (Employee: `employee@procurement.test`,
-Procurement: `procurement@procurement.test`). Each role lands on its own screens.
+Procurement: `procurement@procurement.test`, Manager: `manager@procurement.test`). Each role lands on its own screens.
 
 ## Checks
 
@@ -49,7 +52,7 @@ npm run build
 
 `npm ci` installs exactly what `package-lock.json` pins and fails if it disagrees with `package.json`, so commit
 the lockfile with every dependency change. The Playwright tests are not part of CI, because they need PHP, MySQL
-and the backend; run them locally before merging a change to the Employee journey.
+and the backend; run them locally before merging a change to any journey.
 
 ## Browser tests (Playwright)
 
@@ -77,6 +80,8 @@ suite rebuilds it.
 | Redirect to login, role gate (each role to its own screens) | `src/features/auth/AuthGate.tsx`, `homes.ts` |
 | Employee screens | `src/features/requests/*`, routes in `src/app/(employee)/` |
 | Procurement screens | `src/features/procurement/*`, routes in `src/app/procurement/` |
+| Manager screens | `src/features/manager/*`, routes in `src/app/manager/` |
+| Shared staff list, history, loading | `src/features/staff/*` |
 | Showing 401/403/404/409/419/422/429 | `src/components/ProblemNotice.tsx` |
 
 - **Session.** Sanctum SPA cookies only. The browser calls the API directly with `credentials: 'include'`. The
@@ -102,7 +107,14 @@ suite rebuilds it.
   longer current (409 `QUOTATIONS_CHANGED`), or any other 409 or a 404 hits a quotation change or forward,
   the screen says so, loads the latest request behind the notice, and clears the chosen quotation. It never
   retries by itself with the newer revision: the user reviews the quotations and forwards again.
-- **Decision note.** Shown in full as plain text (React escapes it), never as HTML (contract §5.1).
+- **Decision note.** Shown in full as plain text (React escapes it), never as HTML (contract §5.1). Both the
+  approve and the reject field say, before submission, that the requester will see the text; nothing calls
+  it a private or internal note.
+- **Competing decisions.** Approve/reject appear only when `allowed_actions` lists them. If another Manager
+  decided first (409 `ALREADY_DECIDED`), or the request is not awaiting approval (409 `NOT_PENDING_APPROVAL`),
+  the screen says the decision was not recorded, loads the latest request, and shows its actual status and
+  decision, with the text the Manager typed so it is not lost. It never resends, and never tries the other
+  decision instead.
 
 ## Production domains (required for login to work)
 
