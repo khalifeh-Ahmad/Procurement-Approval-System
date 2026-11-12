@@ -36,9 +36,12 @@ class PurchaseRequestController extends Controller
         $page = PurchaseRequest::query()
             ->visibleTo($user)
             ->when($request->validated('status'), fn ($query, $status) => $query->where('status', $status))
+            ->when($request->validated('assigned_to'), fn ($query, $assignedTo) => $assignedTo === 'me'
+                ? $query->where('assigned_manager_id', $user->id)
+                : $query->whereNull('assigned_manager_id'))
             ->when(
                 $user->role->isStaff(),
-                fn ($query) => $query->with('owner'),
+                fn ($query) => $query->with(['owner', 'assignedManager']),
                 fn ($query) => $query->select(PurchaseRequest::EMPLOYEE_COLUMNS),
             )
             ->orderByDesc('id')

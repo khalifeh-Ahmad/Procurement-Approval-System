@@ -56,8 +56,10 @@ abstract class TestCase extends BaseTestCase
      * A request in $status, created directly (bypassing the actions and the audit log). A request
      * past SUBMITTED gets what the database requires of it (purchase_requests_forwarding_state):
      * one quotation, selected, with a recommendation reason, written together as ForwardRequest does.
+     * $assignedManager is the current Manager; without one, a request past SUBMITTED is a legacy
+     * request (forwarded before assignment existed).
      */
-    protected function requestIn(RequestStatus $status, ?User $owner = null): PurchaseRequest
+    protected function requestIn(RequestStatus $status, ?User $owner = null, ?User $assignedManager = null): PurchaseRequest
     {
         $forwarded = in_array($status, [RequestStatus::PendingApproval, RequestStatus::Approved, RequestStatus::Rejected], true);
 
@@ -71,6 +73,7 @@ abstract class TestCase extends BaseTestCase
                 'status' => $status,
                 'selected_quotation_id' => $selected->id,
                 'recommendation_reason' => 'Fixture recommendation',
+                'assigned_manager_id' => $assignedManager?->id,
             ])->save();
         }
 

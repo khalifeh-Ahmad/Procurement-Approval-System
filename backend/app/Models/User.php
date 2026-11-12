@@ -25,6 +25,15 @@ class User extends Authenticatable
         ];
     }
 
+    /**
+     * An eligible Manager for assignment (v2: any user with the MANAGER role), or null. No API
+     * changes roles, so the user row is read without a lock.
+     */
+    public static function findManager(int $id): ?self
+    {
+        return static::query()->whereKey($id)->where('role', Role::Manager->value)->first();
+    }
+
     public function purchaseRequests(): HasMany
     {
         return $this->hasMany(PurchaseRequest::class, 'owner_id');

@@ -18,8 +18,8 @@ class PurchaseRequest extends Model
     // Nothing is mass-assignable: the domain actions set every column explicitly.
     protected $guarded = ['*'];
 
-    // Staff-only forwarding data (AC6.2): never serialised by accident.
-    protected $hidden = ['selected_quotation_id', 'recommendation_reason'];
+    // Staff-only forwarding and assignment data (AC6.2): never serialised by accident.
+    protected $hidden = ['selected_quotation_id', 'recommendation_reason', 'assigned_manager_id'];
 
     protected function casts(): array
     {
@@ -27,11 +27,13 @@ class PurchaseRequest extends Model
             'status' => RequestStatus::class,
             'quotation_revision' => 'integer',
             'selected_quotation_id' => 'integer',
+            'assigned_manager_id' => 'integer',
         ];
     }
 
     /**
-     * The only columns Employee reads select (AC6.2): never the selection or recommendation reason.
+     * The only columns Employee reads select (AC6.2): never the selection, the recommendation reason
+     * or the assigned Manager.
      * With Model::shouldBeStrict, touching any other attribute on an Employee read throws.
      */
     public const EMPLOYEE_COLUMNS = ['id', 'owner_id', 'title', 'justification', 'currency', 'status', 'created_at', 'updated_at'];
@@ -39,6 +41,12 @@ class PurchaseRequest extends Model
     public function owner(): BelongsTo
     {
         return $this->belongsTo(User::class, 'owner_id');
+    }
+
+    /** The current responsible Manager (staff-only). NULL before forwarding, and on legacy requests. */
+    public function assignedManager(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'assigned_manager_id');
     }
 
     public function items(): HasMany
@@ -61,6 +69,7 @@ class PurchaseRequest extends Model
      * The single visibility rule (AC6.1, AC6.3, N1, N6):
      * an Employee sees only their own requests (drafts included);
      * Procurement and Managers see every request that is not a DRAFT.
+     * Visibility is not permission: only the assigned Manager may decide (DecideRequest).
      */
     public function scopeVisibleTo(Builder $query, User $user): void
     {

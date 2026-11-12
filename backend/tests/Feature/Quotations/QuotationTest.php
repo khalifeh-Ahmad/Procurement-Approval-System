@@ -489,6 +489,7 @@ class QuotationTest extends TestCase
     {
         $request = $this->requestIn(RequestStatus::PendingApproval);
 
-        $this->actingAs($this->procurement)->getJson("/api/requests/{$request->id}")->assertJsonPath('data.allowed_actions', []);
+        // Only the Manager can still be changed.
+        $this->actingAs($this->procurement)->getJson("/api/requests/{$request->id}")->assertJsonPath('data.allowed_actions', ['assign_manager']);
     }
 }

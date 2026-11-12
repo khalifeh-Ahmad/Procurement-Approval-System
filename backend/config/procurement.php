@@ -14,6 +14,8 @@ return [
         'recommendation_reason' => 2000,
         // Approval comment and rejection reason (the decision's audit note).
         'decision_note' => 2000,
+        // Procurement's internal reason for assigning or changing the Manager (staff-only).
+        'assignment_reason' => 2000,
         // Not in the contract: supplier limits follow the title/justification limits.
         'supplier_name' => 200,
         'contact_details' => 2000,

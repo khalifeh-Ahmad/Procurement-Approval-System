@@ -5,6 +5,7 @@ namespace Tests\Feature\Requests;
 use App\Enums\AuditEvent;
 use App\Enums\RequestStatus;
 use App\Models\AuditEntry;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -21,6 +22,7 @@ class EmployeeConfidentialityTest extends TestCase
         'quotations', 'quotation', 'quotation_revision', 'supplier', 'supplier_id', 'supplier_name', 'suppliers',
         'total_amount', 'amount', 'selected_quotation_id', 'recommendation_reason', 'forwarding',
         'forwarding_snapshot', 'restricted_details', 'owner', 'owner_id', 'actor', 'actor_id',
+        'assigned_manager', 'assigned_manager_id', 'previous_manager', 'previous_manager_id', 'assignment', 'reason',
     ];
 
     public function test_employee_detail_has_exactly_the_allowed_keys(): void
@@ -118,6 +120,7 @@ class EmployeeConfidentialityTest extends TestCase
         ])->assertCreated()->json('data.quotations.0.id');
         $this->actingAs($procurement)->postJson("/api/requests/{$request->id}/forward", [
             'selected_quotation_id' => $id, 'recommendation_reason' => 'Secret recommendation text', 'expected_quotation_revision' => 1,
+            'assigned_manager_id' => $this->manager()->id,
         ])->assertOk();
 
         DB::flushQueryLog();
@@ -148,6 +151,54 @@ class EmployeeConfidentialityTest extends TestCase
         // The Employee reads never select the staff-only columns, nor load quotations.
         $this->assertDoesNotMatchRegularExpression('/select \* from `(purchase_requests|audit_entries)`/', $queries);
         foreach (['restricted_details', 'recommendation_reason', 'selected_quotation_id', '`quotations`'] as $column) {
+            $this->assertStringNotContainsString($column, $queries);
+        }
+    }
+
+    public function test_a_manager_assignment_change_is_one_generic_event_without_names_ids_or_reason(): void
+    {
+        $owner = $this->employee();
+        $procurement = $this->procurement();
+        $alpha = User::factory()->manager()->create(['name' => 'Manager Alpha']);
+        $beta = User::factory()->manager()->create(['name' => 'Manager Beta']);
+        // A legacy request: first assignment, then a reassignment, then Beta decides.
+        $request = $this->requestIn(RequestStatus::PendingApproval, $owner);
+
+        $this->actingAs($procurement)->postJson("/api/requests/{$request->id}/assignment", [
+            'assigned_manager_id' => $alpha->id, 'expected_assigned_manager_id' => null, 'reason' => 'Secret first reason',
+        ])->assertOk();
+        $this->actingAs($procurement)->postJson("/api/requests/{$request->id}/assignment", [
+            'assigned_manager_id' => $beta->id, 'expected_assigned_manager_id' => $alpha->id, 'reason' => 'Secret leave reason',
+        ])->assertOk();
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $pending = $this->actingAs($owner)->getJson("/api/requests/{$request->id}")->assertOk();
+        $list = $this->actingAs($owner)->getJson('/api/requests')->assertOk();
+        $queries = implode("\n", array_column(DB::getQueryLog(), 'query'));
+        DB::disableQueryLog();
+
+        $this->actingAs($beta)->postJson("/api/requests/{$request->id}/approve", ['comment' => 'Fine'])->assertOk();
+        $decided = $this->actingAs($owner)->getJson("/api/requests/{$request->id}")->assertOk();
+
+        $generic = fn ($at) => ['event' => 'MANAGER_ASSIGNMENT_CHANGED', 'from_status' => 'PENDING_APPROVAL', 'to_status' => 'PENDING_APPROVAL', 'actor_role' => 'PROCUREMENT', 'occurred_at' => $at, 'note' => null];
+        $history = $decided->json('data.history');
+        $this->assertSame(['MANAGER_ASSIGNMENT_CHANGED', 'MANAGER_ASSIGNMENT_CHANGED', 'APPROVED'], array_column($history, 'event'));
+        $this->assertSame($generic($history[0]['occurred_at']), $history[0]);
+        $this->assertSame($generic($history[1]['occurred_at']), $history[1]);
+        $this->assertSame(['outcome', 'note', 'decided_at'], array_keys($decided->json('data.decision')));
+
+        foreach ([$pending, $list, $decided] as $response) {
+            $this->assertSame([], array_values(array_intersect(self::FORBIDDEN, $this->allKeys($response->json()))));
+            foreach (['Manager Alpha', 'Manager Beta', 'Secret first reason', 'Secret leave reason', 'MANAGER_ASSIGNED', 'MANAGER_REASSIGNED'] as $secret) {
+                $this->assertStringNotContainsString($secret, $response->getContent());
+            }
+        }
+        $this->assertSame(['id', 'title', 'status', 'currency', 'created_at', 'updated_at'], array_keys($list->json('data.0')));
+
+        // The Employee reads never select the Manager columns or the restricted details.
+        $this->assertDoesNotMatchRegularExpression('/select \* from `(purchase_requests|audit_entries)`/', $queries);
+        foreach (['assigned_manager_id', 'previous_manager_id', 'restricted_details', '`users`'] as $column) {
             $this->assertStringNotContainsString($column, $queries);
         }
     }

@@ -87,6 +87,35 @@ class RequestStateConflict extends ApiException
         );
     }
 
+    /**
+     * The Manager may be assigned or changed only while PENDING_APPROVAL: SUBMITTED is
+     * NOT_PENDING_APPROVAL (the Manager is chosen when forwarding), APPROVED/REJECTED REQUEST_FINAL.
+     */
+    public static function notAssignable(PurchaseRequest $request): self
+    {
+        if ($request->status->isFinal()) {
+            return self::final($request);
+        }
+
+        return new self(
+            409,
+            'NOT_PENDING_APPROVAL',
+            'This request is not awaiting approval.',
+            ['current_status' => $request->status->value],
+        );
+    }
+
+    /** The caller changed the assignment based on a Manager who is no longer the current one. */
+    public static function assignmentChanged(PurchaseRequest $request): self
+    {
+        return new self(
+            409,
+            'ASSIGNMENT_CHANGED',
+            'The assigned Manager has changed; review and retry.',
+            ['current_status' => $request->status->value],
+        );
+    }
+
     public static function final(PurchaseRequest $request): self
     {
         return new self(409, 'REQUEST_FINAL', 'Request is final.', ['current_status' => $request->status->value]);
