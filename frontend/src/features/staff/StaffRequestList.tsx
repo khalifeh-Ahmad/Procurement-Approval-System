@@ -7,7 +7,7 @@ import { Pager } from '@/components/Pager';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { StatusBadge } from '@/components/StatusBadge';
 import { api } from '@/lib/api/endpoints';
-import type { PageMeta, StaffRequestSummary } from '@/lib/api/types';
+import type { PageMeta, RequestStatus, StaffRequestSummary } from '@/lib/api/types';
 import { STATUS_LABELS, STATUSES, formatDateTime, isStatus } from '@/lib/labels';
 
 type ListState =
@@ -18,14 +18,20 @@ type ListState =
 // Staff never see drafts (the API leaves them out), so there is nothing to filter by.
 const FILTERS = STATUSES.filter((status) => status !== 'DRAFT');
 
-/** Every submitted (non-draft) request, newest first, with who asked for it. */
-export function ProcurementRequestList() {
+// In the URL, "every status" on a list that has a default filter.
+const ALL = 'ALL';
+
+/**
+ * Every submitted (non-draft) request, newest first, with who asked for it. `defaultStatus`
+ * is the filter used when the URL names none (the Manager starts on the requests awaiting a decision).
+ */
+export function StaffRequestList({ basePath, defaultStatus }: { basePath: string; defaultStatus?: RequestStatus }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
   const rawStatus = searchParams.get('status');
-  const status = isStatus(rawStatus) ? rawStatus : undefined;
+  const status = isStatus(rawStatus) ? rawStatus : rawStatus === ALL ? undefined : defaultStatus;
   const page = Math.max(1, Number.parseInt(searchParams.get('page') ?? '1', 10) || 1);
 
   const [state, setState] = useState<ListState>({ status: 'loading' });
@@ -47,6 +53,7 @@ export function ProcurementRequestList() {
   function go(next: { status?: string; page?: number }) {
     const params = new URLSearchParams();
     if (next.status) params.set('status', next.status);
+    else if (defaultStatus) params.set('status', ALL);
     if (next.page && next.page > 1) params.set('page', String(next.page));
     const query = params.toString();
     setState({ status: 'loading' });
@@ -96,7 +103,7 @@ export function ProcurementRequestList() {
           <ul className="request-list" aria-label="Requests">
             {state.rows.map((row) => (
               <li key={row.id}>
-                <Link href={`/procurement/requests/${row.id}`} className="request-row">
+                <Link href={`${basePath}/${row.id}`} className="request-row">
                   <span className="request-row-title">{row.title || <em className="muted">Untitled</em>}</span>
                   <StatusBadge status={row.status} />
                   <span className="muted request-row-meta">

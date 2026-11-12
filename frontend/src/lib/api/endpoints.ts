@@ -1,11 +1,13 @@
 import { apiRequest } from './client';
 import type {
+  ApproveInput,
   DraftInput,
   EmployeeRequestDetail,
   EmployeeRequestSummary,
   ForwardInput,
   Paginated,
   QuotationInput,
+  RejectInput,
   RequestStatus,
   StaffRequestDetail,
   StaffRequestSummary,
@@ -96,4 +98,12 @@ export const api = {
 
   forward: (requestId: number, input: ForwardInput) =>
     unwrap(apiRequest<Envelope<StaffRequestDetail>>(`/api/requests/${requestId}/forward`, { method: 'POST', body: input })),
+
+  // ---- Manager (reads are the staff ones above) ----
+
+  approve: (requestId: number, input: ApproveInput) =>
+    unwrap(apiRequest<Envelope<StaffRequestDetail>>(`/api/requests/${requestId}/approve`, { method: 'POST', body: input })),
+
+  reject: (requestId: number, input: RejectInput) =>
+    unwrap(apiRequest<Envelope<StaffRequestDetail>>(`/api/requests/${requestId}/reject`, { method: 'POST', body: input })),
 };

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { FieldError, invalidProps, type FieldErrors } from '@/components/FieldError';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { ApiError } from '@/lib/api/client';
@@ -14,18 +14,25 @@ export const isStale = (error: unknown) => error instanceof ApiError && (error.s
 
 type Editing = { mode: 'add' } | { mode: 'edit'; quotation: Quotation } | null;
 
+const PROCUREMENT_INTRO =
+  'The revision goes up by one each time a quotation is added, edited or removed. Forwarding is accepted only for ' +
+  'the revision shown here, so the Manager gets a recommendation based on the quotations you saw.';
+
 /**
  * The request's quotations and its quotation revision. Which buttons appear comes from
- * `allowed_actions`; every change answers with the full updated request (new revision included).
+ * `allowed_actions` (none for the Manager, so the list is read-only there); every change answers
+ * with the full updated request (new revision included).
  */
 export function Quotations({
   request,
-  onChanged,
-  onStale,
+  onChanged = () => undefined,
+  onStale = () => undefined,
+  intro = PROCUREMENT_INTRO,
 }: {
   request: StaffRequestDetail;
-  onChanged: (request: StaffRequestDetail) => void;
-  onStale: (error: unknown) => void;
+  onChanged?: (request: StaffRequestDetail) => void;
+  onStale?: (error: unknown) => void;
+  intro?: ReactNode;
 }) {
   const can = (action: string) => request.allowed_actions.includes(action);
   const [editing, setEditing] = useState<Editing>(null);
@@ -57,10 +64,7 @@ export function Quotations({
           Quotation revision <strong>{request.quotation_revision}</strong>
         </p>
       </div>
-      <p className="muted">
-        The revision goes up by one each time a quotation is added, edited or removed. Forwarding is accepted only for
-        the revision shown here, so the Manager gets a recommendation based on the quotations you saw.
-      </p>
+      <p className="muted">{intro}</p>
 
       <ProblemNotice error={problem} />
 

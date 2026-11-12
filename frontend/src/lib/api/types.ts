@@ -1,4 +1,4 @@
-// Shapes from docs/api-contract.md. Only what the Employee and Procurement journeys read or send.
+// Shapes from docs/api-contract.md. Only what the Employee, Procurement and Manager journeys read or send.
 // Employee and staff shapes are separate types: Employee screens never receive staff fields.
 
 export type Role = 'EMPLOYEE' | 'PROCUREMENT' | 'MANAGER';
@@ -189,4 +189,14 @@ export interface ForwardInput {
   recommendation_reason: string;
   /** The `quotation_revision` the user last saw. A mismatch is 409 QUOTATIONS_CHANGED. */
   expected_quotation_revision: number;
+}
+
+/** Approve body: the comment is optional; blank is stored as null. Visible to the requester. */
+export interface ApproveInput {
+  comment: string | null;
+}
+
+/** Reject body: the reason is required and non-blank. Visible to the requester. */
+export interface RejectInput {
+  reason: string;
 }
