@@ -49,7 +49,10 @@ class DecideRequest
             $locked->status = $outcome;
             $locked->save();
 
-            AuditEntry::record($locked, $event, RequestStatus::PendingApproval, $outcome, $actor, $note);
+            // Every request has one level until the threshold policy ships: this is its level-1
+            // decision. (On a two-level request the database refuses it: a second level-1 decision,
+            // or APPROVED before the last level.)
+            AuditEntry::record($locked, $event, RequestStatus::PendingApproval, $outcome, $actor, $note, approvalLevel: 1);
 
             return $locked;
         });

@@ -55,7 +55,8 @@ class AssignManager
             $locked->assigned_manager_id = $manager->id;
             $locked->save();
 
-            AuditEntry::recordAssignment($locked, $previous, $manager, $actor, $data['reason']);
+            // The level-1 Manager: the only level until the threshold policy ships.
+            AuditEntry::recordAssignment($locked, $previous, $manager, $actor, $data['reason'], approvalLevel: 1);
 
             return $locked;
         });

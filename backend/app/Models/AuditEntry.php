@@ -34,6 +34,7 @@ class AuditEntry extends Model
             'actor_role' => Role::class,
             'occurred_at' => 'datetime',
             'restricted_details' => 'array',
+            'approval_level' => 'integer',
         ];
     }
 
@@ -51,6 +52,7 @@ class AuditEntry extends Model
         User $actor,
         ?string $note = null,
         ?array $restrictedDetails = null,
+        ?int $approvalLevel = null,
     ): self {
         $entry = new self;
         $entry->purchase_request_id = $request->id;
@@ -61,6 +63,7 @@ class AuditEntry extends Model
         $entry->actor_role = $actor->role;
         $entry->note = $note;
         $entry->restricted_details = $restrictedDetails;
+        $entry->approval_level = $approvalLevel;
         $entry->save();
 
         return $entry;
@@ -70,7 +73,7 @@ class AuditEntry extends Model
      * MANAGER_ASSIGNED (no previous Manager) or MANAGER_REASSIGNED. The status does not change. The
      * reason is internal: it goes to restricted_details, never to the Employee-visible note.
      */
-    public static function recordAssignment(PurchaseRequest $request, ?User $previous, User $assigned, User $actor, string $reason): self
+    public static function recordAssignment(PurchaseRequest $request, ?User $previous, User $assigned, User $actor, string $reason, int $approvalLevel): self
     {
         $entry = new self;
         $entry->purchase_request_id = $request->id;
@@ -83,6 +86,7 @@ class AuditEntry extends Model
         $entry->restricted_details = ['reason' => $reason];
         $entry->previous_manager_id = $previous?->id;
         $entry->assigned_manager_id = $assigned->id;
+        $entry->approval_level = $approvalLevel;
         $entry->save();
 
         return $entry;

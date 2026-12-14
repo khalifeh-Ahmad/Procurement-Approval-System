@@ -72,8 +72,11 @@ class ForwardBackstopTest extends TestCase
         // SUBMITTED with neither, as created and submitted.
         $this->assertNull($request->fresh()->selected_quotation_id);
 
-        // Forwarding writes status, selection and reason in one statement.
-        $this->write($request, ['status' => 'PENDING_APPROVAL', 'selected_quotation_id' => $own, 'recommendation_reason' => "Best offer\n"]);
+        // Forwarding writes status, selection, reason and the approval level in one statement.
+        $this->write($request, [
+            'status' => 'PENDING_APPROVAL', 'selected_quotation_id' => $own, 'recommendation_reason' => "Best offer\n",
+            'approval_levels' => 1, 'current_approval_level' => 1,
+        ]);
 
         // A decision changes only the status; selection and reason stay.
         foreach (['APPROVED', 'REJECTED'] as $final) {

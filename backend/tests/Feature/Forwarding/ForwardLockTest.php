@@ -125,6 +125,7 @@ class ForwardLockTest extends TestCase
             $b->select('select id from purchase_requests where id = ? for update', [$this->request->id]);
             $b->table('purchase_requests')->where('id', $this->request->id)->update([
                 'status' => 'PENDING_APPROVAL', 'selected_quotation_id' => $this->quotation->id, 'recommendation_reason' => 'First',
+                'approval_levels' => 1, 'current_approval_level' => 1,
             ]);
             $b->table('audit_entries')->insert([
                 'purchase_request_id' => $this->request->id, 'event' => 'FORWARDED', 'from_status' => 'SUBMITTED',

@@ -32,6 +32,7 @@ Source of truth together with MVP requirements (revision 2) and the conceptual d
 | 2.0 | `POST /api/requests/{id}/assignment` (Procurement only): assign the first Manager of a legacy request or reassign, with a required internal reason and `expected_assigned_manager_id` (409 `ASSIGNMENT_CHANGED` when stale). New audit events MANAGER_ASSIGNED / MANAGER_REASSIGNED (§7). Legacy PENDING_APPROVAL requests without a Manager cannot be decided until assigned; nobody is assigned automatically. |
 | 2.0 | `GET /api/managers` (Procurement only). `GET /api/requests?assigned_to=me` (Managers) / `assigned_to=none` (staff). |
 | 2.0 | Employee history shows both assignment events as one generic `MANAGER_ASSIGNMENT_CHANGED` with `actor_role` only: never Manager names, ids or the reason (§5). |
+| 2.0 (schema) | Approval-level columns and database backstops for the planned two-level approval (§7). Schema only: no endpoint, request body or response changes, every request still has one level, and nothing about levels is returned. |
 
 ## Conventions
 
@@ -543,7 +544,8 @@ Decision backstops (MySQL):
 
 - `UNIQUE(purchase_request_id, step)` (above): at most one APPROVED **or** REJECTED entry per request.
 - A CHECK on the decision entry's shape: an APPROVED/REJECTED entry has `from_status` PENDING_APPROVAL, `to_status` equal to its
-  event, `actor_role` MANAGER, and a REJECTED entry has a note containing a non-whitespace character. Other events are not constrained by it.
+  event, `actor_role` MANAGER, and a REJECTED entry has a note containing a non-whitespace character. It also covers
+  LEVEL_1_APPROVED (below). Other events are not constrained by it.
 - Not enforced by the database: that `purchase_requests.status` agrees with the decision entry (a CHECK cannot read another table),
   or that a final status never changes again. Both rely on the row lock and the state check in the action.
 
@@ -552,7 +554,8 @@ Manager assignment backstops (MySQL, v2):
 - `purchase_requests.assigned_manager_id` references `users` (restrict). A CHECK forbids it on DRAFT/SUBMITTED; it may be NULL
   on PENDING_APPROVAL/APPROVED/REJECTED because requests forwarded before v2 have none.
 - Both assignment events get `step` NULL (the generated CASE has no ELSE). A unique index allows many NULLs, so they may
-  repeat while the one-per-step guarantee above is unchanged; a CHECK allows a NULL step only for these two events.
+  repeat while the one-per-step guarantee above is unchanged; a CHECK allows a NULL step only for these two events and
+  LEVEL_1_APPROVED (below).
 - `audit_entries.previous_manager_id` / `assigned_manager_id` (FK `users`) are set only on these events: MANAGER_ASSIGNED has no
   previous Manager, MANAGER_REASSIGNED has one that differs from the new one. A CHECK also requires PENDING_APPROVAL →
   PENDING_APPROVAL, `actor_role` PROCUREMENT, `note` NULL (the note is Employee-visible) and `restricted_details.reason`
@@ -560,6 +563,26 @@ Manager assignment backstops (MySQL, v2):
 - At most one MANAGER_ASSIGNED per request: a generated `first_assignment` column with `UNIQUE(purchase_request_id, first_assignment)`.
 - Not enforced by the database: that an assigned user has the MANAGER role, or that the decider is the assigned Manager
   (other tables). Both are checked by the actions under the request row lock.
+
+Approval-level backstops (MySQL, schema only; the API does not use or return them yet):
+
+- `purchase_requests` gains `approval_levels` (1|2), `current_approval_level`, `approval_threshold` (DECIMAL(12,2), in the
+  request's own currency) and `second_manager_id` (FK `users`, restrict). A CHECK requires: all four NULL on DRAFT/SUBMITTED;
+  on PENDING_APPROVAL/APPROVED/REJECTED, `approval_levels` and `current_approval_level` set; one level means current level 1 and
+  no second Manager; two levels mean current level 1 or 2, a threshold, a level-1 and a level-2 Manager who differ; a threshold,
+  when set, is positive; APPROVED only at the last level.
+- `approval_threshold` NULL means no threshold policy applied: the request was forwarded under the one-level rule and stays one
+  level (grandfathered). Every request forwarded before the threshold policy exists, including all requests at this schema
+  change (backfilled to one level, level 1), is such a request.
+- Audit event LEVEL_1_APPROVED (not yet written): PENDING_APPROVAL → PENDING_APPROVAL by a MANAGER, `approval_level` 1, step
+  NULL, no restricted details or Managers. `audit_entries.approval_level` (1|2) is allowed only on LEVEL_1_APPROVED, APPROVED,
+  REJECTED and the assignment events (MANAGER_ASSIGNED only at level 1). Decisions and assignments are written with level 1;
+  entries written before this change keep NULL, which means level 1 (audit entries are never rewritten).
+- At most one decision per level: a generated `decision_level` (the level of a LEVEL_1_APPROVED/APPROVED/REJECTED entry,
+  NULL counting as 1) with `UNIQUE(purchase_request_id, decision_level)`. The single final decision is still
+  `UNIQUE(purchase_request_id, step)`.
+- Not enforced by the database: that `approval_levels` matches the selected amount and threshold, that a level-2 decision follows
+  a LEVEL_1_APPROVED, and that the decider is that level's Manager (other tables or rows).
 
 ## 8. Open ambiguities
 

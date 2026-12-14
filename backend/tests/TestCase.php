@@ -74,6 +74,8 @@ abstract class TestCase extends BaseTestCase
                 'selected_quotation_id' => $selected->id,
                 'recommendation_reason' => 'Fixture recommendation',
                 'assigned_manager_id' => $assignedManager?->id,
+                'approval_levels' => 1,
+                'current_approval_level' => 1,
             ])->save();
         }
 

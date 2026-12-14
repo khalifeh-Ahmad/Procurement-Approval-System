@@ -64,6 +64,9 @@ class ForwardRequest
             $locked->selected_quotation_id = $selected->id;
             $locked->recommendation_reason = $data['recommendation_reason'];
             $locked->assigned_manager_id = $manager->id;
+            // One level until the threshold policy ships. No threshold: grandfathered as one level.
+            $locked->approval_levels = 1;
+            $locked->current_approval_level = 1;
             $locked->status = RequestStatus::PendingApproval;
             $locked->save();
 
