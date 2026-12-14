@@ -18,8 +18,12 @@ class PurchaseRequest extends Model
     // Nothing is mass-assignable: the domain actions set every column explicitly.
     protected $guarded = ['*'];
 
-    // Staff-only forwarding and assignment data (AC6.2): never serialised by accident.
-    protected $hidden = ['selected_quotation_id', 'recommendation_reason', 'assigned_manager_id'];
+    // Staff-only forwarding, assignment and approval-level data (AC6.2): never serialised by accident.
+    // (The number of levels would tell an Employee that the amount is above the threshold.)
+    protected $hidden = [
+        'selected_quotation_id', 'recommendation_reason', 'assigned_manager_id',
+        'approval_levels', 'current_approval_level', 'approval_threshold', 'second_manager_id',
+    ];
 
     protected function casts(): array
     {
@@ -28,6 +32,10 @@ class PurchaseRequest extends Model
             'quotation_revision' => 'integer',
             'selected_quotation_id' => 'integer',
             'assigned_manager_id' => 'integer',
+            'approval_levels' => 'integer',
+            'current_approval_level' => 'integer',
+            'approval_threshold' => 'decimal:2',
+            'second_manager_id' => 'integer',
         ];
     }
 
