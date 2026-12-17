@@ -67,99 +67,103 @@ export function Suppliers() {
         </p>
       )}
 
-      <SupplierForm
-        heading="Add a supplier"
-        submitLabel="Add supplier"
-        onSave={async (input) => {
-          const created = await api.createSupplier(input);
-          setNotice(`Supplier “${created.name}” added.`);
-          setAttempt((n) => n + 1);
-        }}
-        resetOnSave
-      />
+      <div className="suppliers-grid">
+        <SupplierForm
+          heading="Add a supplier"
+          submitLabel="Add supplier"
+          onSave={async (input) => {
+            const created = await api.createSupplier(input);
+            setNotice(`Supplier “${created.name}” added.`);
+            setAttempt((n) => n + 1);
+          }}
+          resetOnSave
+        />
 
-      <form
-        className="toolbar"
-        role="search"
-        onSubmit={(e) => {
-          e.preventDefault();
-          go({ search: query });
-        }}
-      >
-        <label htmlFor="supplier-search">Search</label>
-        <input id="supplier-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <button type="submit" className="button button-secondary">
-          Search
-        </button>
-      </form>
+        <div className="stack">
+          <form
+            className="toolbar"
+            role="search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              go({ search: query });
+            }}
+          >
+            <label htmlFor="supplier-search">Search</label>
+            <input id="supplier-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <button type="submit" className="button button-secondary">
+              Search
+            </button>
+          </form>
 
-      {state.status === 'loading' && (
-        <p className="page-status" role="status">
-          Loading suppliers…
-        </p>
-      )}
+          {state.status === 'loading' && (
+            <p className="page-status" role="status">
+              Loading suppliers…
+            </p>
+          )}
 
-      {state.status === 'error' && (
-        <ProblemNotice error={state.error}>
-          <button type="button" className="button button-secondary" onClick={() => setAttempt((n) => n + 1)}>
-            Try again
-          </button>
-        </ProblemNotice>
-      )}
+          {state.status === 'error' && (
+            <ProblemNotice error={state.error}>
+              <button type="button" className="button button-secondary" onClick={() => setAttempt((n) => n + 1)}>
+                Try again
+              </button>
+            </ProblemNotice>
+          )}
 
-      {state.status === 'ready' && state.rows.length === 0 && (
-        <div className="empty">
-          <p>{search ? `No supplier name contains “${search}”.` : 'No suppliers yet.'}</p>
+          {state.status === 'ready' && state.rows.length === 0 && (
+            <div className="empty">
+              <p>{search ? `No supplier name contains “${search}”.` : 'No suppliers yet.'}</p>
+            </div>
+          )}
+
+          {state.status === 'ready' && state.rows.length > 0 && (
+            <>
+              <ul className="request-list" aria-label="Suppliers">
+                {state.rows.map((supplier) => (
+                  <li key={supplier.id} className="supplier-row">
+                    {editing === supplier.id ? (
+                      <SupplierForm
+                        heading={`Edit ${supplier.name}`}
+                        submitLabel="Save supplier"
+                        initial={supplier}
+                        onSave={async (input) => {
+                          const saved = await api.updateSupplier(supplier.id, input);
+                          setEditing(null);
+                          setNotice(`Supplier “${saved.name}” saved.`);
+                          setState((current) =>
+                            current.status === 'ready'
+                              ? { ...current, rows: current.rows.map((row) => (row.id === saved.id ? saved : row)) }
+                              : current,
+                          );
+                        }}
+                        onCancel={() => setEditing(null)}
+                      />
+                    ) : (
+                      <div className="supplier-view">
+                        <div>
+                          <p className="request-row-title">{supplier.name}</p>
+                          <p className="muted note">{supplier.contact_details ?? 'No contact details'}</p>
+                        </div>
+                        <button
+                          type="button"
+                          className="button button-link"
+                          aria-label={`Edit ${supplier.name}`}
+                          onClick={() => {
+                            setNotice(null);
+                            setEditing(supplier.id);
+                          }}
+                        >
+                          Edit
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <Pager meta={state.meta} onPage={(next) => go({ search, page: next })} />
+            </>
+          )}
         </div>
-      )}
-
-      {state.status === 'ready' && state.rows.length > 0 && (
-        <>
-          <ul className="request-list" aria-label="Suppliers">
-            {state.rows.map((supplier) => (
-              <li key={supplier.id} className="supplier-row">
-                {editing === supplier.id ? (
-                  <SupplierForm
-                    heading={`Edit ${supplier.name}`}
-                    submitLabel="Save supplier"
-                    initial={supplier}
-                    onSave={async (input) => {
-                      const saved = await api.updateSupplier(supplier.id, input);
-                      setEditing(null);
-                      setNotice(`Supplier “${saved.name}” saved.`);
-                      setState((current) =>
-                        current.status === 'ready'
-                          ? { ...current, rows: current.rows.map((row) => (row.id === saved.id ? saved : row)) }
-                          : current,
-                      );
-                    }}
-                    onCancel={() => setEditing(null)}
-                  />
-                ) : (
-                  <div className="supplier-view">
-                    <div>
-                      <p className="request-row-title">{supplier.name}</p>
-                      <p className="muted note">{supplier.contact_details ?? 'No contact details'}</p>
-                    </div>
-                    <button
-                      type="button"
-                      className="button button-link"
-                      aria-label={`Edit ${supplier.name}`}
-                      onClick={() => {
-                        setNotice(null);
-                        setEditing(supplier.id);
-                      }}
-                    >
-                      Edit
-                    </button>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-          <Pager meta={state.meta} onPage={(next) => go({ search, page: next })} />
-        </>
-      )}
+      </div>
     </section>
   );
 }

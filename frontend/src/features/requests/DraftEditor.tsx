@@ -205,7 +205,7 @@ function DraftFormView({
 
   return (
     <form className="stack" onSubmit={handleSave} noValidate aria-labelledby="editor-heading">
-      <p>
+      <p className="back-link">
         <Link href={request ? `/requests/${request.id}` : '/requests'}>← {request ? 'Back to request' : 'My requests'}</Link>
       </p>
       <h1 id="editor-heading">{heading}</h1>
@@ -224,105 +224,107 @@ function DraftFormView({
         )}
       </ProblemNotice>
 
-      <div className="card stack">
-        <div className="field">
-          <label htmlFor="title">Title</label>
-          <input
-            id="title"
-            value={form.title}
-            onChange={(e) => update({ title: e.target.value }, ['title'])}
-            aria-invalid={Boolean(fieldErrors.title)}
-            aria-describedby={describedBy('title')}
-          />
-          {error('title')}
+      <div className="editor-grid">
+        <div className="card stack">
+          <div className="field">
+            <label htmlFor="title">Title</label>
+            <input
+              id="title"
+              value={form.title}
+              onChange={(e) => update({ title: e.target.value }, ['title'])}
+              aria-invalid={Boolean(fieldErrors.title)}
+              aria-describedby={describedBy('title')}
+            />
+            {error('title')}
+          </div>
+
+          <div className="field">
+            <label htmlFor="justification">Justification</label>
+            <textarea
+              id="justification"
+              rows={4}
+              value={form.justification}
+              onChange={(e) => update({ justification: e.target.value }, ['justification'])}
+              aria-invalid={Boolean(fieldErrors.justification)}
+              aria-describedby={describedBy('justification')}
+            />
+            {error('justification')}
+          </div>
+
+          <div className="field">
+            <label htmlFor="currency">Currency</label>
+            <select
+              id="currency"
+              value={form.currency}
+              onChange={(e) => update({ currency: e.target.value }, ['currency'])}
+              aria-invalid={Boolean(fieldErrors.currency)}
+              aria-describedby={describedBy('currency')}
+              disabled={currencies === null && !currencyError}
+            >
+              <option value="">{currencies === null && !currencyError ? 'Loading…' : 'Not set'}</option>
+              {/* Keep a stored value selectable even if the list could not be loaded. */}
+              {(currencies ?? (form.currency ? [form.currency] : [])).map((code) => (
+                <option key={code} value={code}>
+                  {code}
+                </option>
+              ))}
+            </select>
+            {currencyError !== null && <p className="field-error">Could not load the currency list.</p>}
+            {error('currency')}
+          </div>
         </div>
 
-        <div className="field">
-          <label htmlFor="justification">Justification</label>
-          <textarea
-            id="justification"
-            rows={4}
-            value={form.justification}
-            onChange={(e) => update({ justification: e.target.value }, ['justification'])}
-            aria-invalid={Boolean(fieldErrors.justification)}
-            aria-describedby={describedBy('justification')}
-          />
-          {error('justification')}
-        </div>
-
-        <div className="field">
-          <label htmlFor="currency">Currency</label>
-          <select
-            id="currency"
-            value={form.currency}
-            onChange={(e) => update({ currency: e.target.value }, ['currency'])}
-            aria-invalid={Boolean(fieldErrors.currency)}
-            aria-describedby={describedBy('currency')}
-            disabled={currencies === null && !currencyError}
-          >
-            <option value="">{currencies === null && !currencyError ? 'Loading…' : 'Not set'}</option>
-            {/* Keep a stored value selectable even if the list could not be loaded. */}
-            {(currencies ?? (form.currency ? [form.currency] : [])).map((code) => (
-              <option key={code} value={code}>
-                {code}
-              </option>
-            ))}
-          </select>
-          {currencyError !== null && <p className="field-error">Could not load the currency list.</p>}
-          {error('currency')}
-        </div>
-      </div>
-
-      <fieldset className="card stack">
-        <legend>Items</legend>
-        {error('items')}
-        {form.items.length === 0 && <p className="muted">No items yet.</p>}
-        {form.items.map((item, index) => (
-          <div className="item-row" key={item.key} role="group" aria-label={`Item ${index + 1}`}>
-            <div className="field item-description">
-              <label htmlFor={`${item.key}-description`}>Item {index + 1} description</label>
-              <input
-                id={`${item.key}-description`}
-                value={item.description}
-                onChange={(e) => updateItem(index, { description: e.target.value })}
-                aria-invalid={Boolean(fieldErrors[`items.${index}.description`])}
-                aria-describedby={describedBy(`items.${index}.description`)}
-              />
-              {error(`items.${index}.description`)}
+        <fieldset className="card stack">
+          <legend>Items</legend>
+          {error('items')}
+          {form.items.length === 0 && <p className="muted">No items yet.</p>}
+          {form.items.map((item, index) => (
+            <div className="item-row" key={item.key} role="group" aria-label={`Item ${index + 1}`}>
+              <div className="field item-description">
+                <label htmlFor={`${item.key}-description`}>Item {index + 1} description</label>
+                <input
+                  id={`${item.key}-description`}
+                  value={item.description}
+                  onChange={(e) => updateItem(index, { description: e.target.value })}
+                  aria-invalid={Boolean(fieldErrors[`items.${index}.description`])}
+                  aria-describedby={describedBy(`items.${index}.description`)}
+                />
+                {error(`items.${index}.description`)}
+              </div>
+              <div className="field item-quantity">
+                <label htmlFor={`${item.key}-quantity`}>Quantity</label>
+                <input
+                  id={`${item.key}-quantity`}
+                  inputMode="numeric"
+                  value={item.quantity}
+                  onChange={(e) => updateItem(index, { quantity: e.target.value })}
+                  aria-invalid={Boolean(fieldErrors[`items.${index}.quantity`])}
+                  aria-describedby={describedBy(`items.${index}.quantity`)}
+                />
+                {error(`items.${index}.quantity`)}
+              </div>
+              <button
+                type="button"
+                className="button button-link item-remove"
+                onClick={() =>
+                  update({ items: form.items.filter((_, i) => i !== index) }, withoutItemErrors(fieldErrors))
+                }
+              >
+                Remove item {index + 1}
+              </button>
             </div>
-            <div className="field item-quantity">
-              <label htmlFor={`${item.key}-quantity`}>Quantity</label>
-              <input
-                id={`${item.key}-quantity`}
-                inputMode="numeric"
-                value={item.quantity}
-                onChange={(e) => updateItem(index, { quantity: e.target.value })}
-                aria-invalid={Boolean(fieldErrors[`items.${index}.quantity`])}
-                aria-describedby={describedBy(`items.${index}.quantity`)}
-              />
-              {error(`items.${index}.quantity`)}
-            </div>
+          ))}
+          <div>
             <button
               type="button"
-              className="button button-link item-remove"
-              onClick={() =>
-                update({ items: form.items.filter((_, i) => i !== index) }, withoutItemErrors(fieldErrors))
-              }
+              className="button button-secondary"
+              onClick={() => update({ items: [...form.items, newItem()] }, withoutItemErrors(fieldErrors))}
             >
-              Remove item {index + 1}
+              Add item
             </button>
           </div>
-        ))}
-        <div>
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={() => update({ items: [...form.items, newItem()] }, withoutItemErrors(fieldErrors))}
-          >
-            Add item
-          </button>
-        </div>
-      </fieldset>
+        </fieldset>
+      </div>
 
       <div className="actions">
         <button type="submit" className="button button-secondary" disabled={pending !== null}>

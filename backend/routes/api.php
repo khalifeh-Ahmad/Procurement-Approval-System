@@ -6,6 +6,7 @@ use App\Http\Controllers\CurrencyController;
 use App\Http\Controllers\DecisionController;
 use App\Http\Controllers\ForwardController;
 use App\Http\Controllers\ManagerController;
+use App\Http\Controllers\OverviewController;
 use App\Http\Controllers\PurchaseRequestController;
 use App\Http\Controllers\QuotationController;
 use App\Http\Controllers\SupplierController;
@@ -21,6 +22,9 @@ Route::middleware('auth:sanctum')->group(function () {
     // Reads: every role; scope and shape are decided by the backend from the user's role.
     Route::get('/requests', [PurchaseRequestController::class, 'index']);
     Route::get('/requests/{purchaseRequest}', [PurchaseRequestController::class, 'show']);
+
+    // The staff dashboard: same figures for Procurement and Managers, plus what waits for the caller.
+    Route::get('/overview', OverviewController::class)->middleware('role:PROCUREMENT,MANAGER');
 
     // Only Employees create and change requests (AC0.2). Ownership is enforced by the
     // visibility-scoped {purchaseRequest} binding (404 for anyone else's request).

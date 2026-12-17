@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { ApiSession, accounts, managerId, managerNames } from './support/api';
-import { logIn, unique } from './support/ui';
+import { logIn, openRequests, unique } from './support/ui';
 
 const VISIBLE = /Visible to the requester\. Do not include supplier names, amounts or the recommendation\./;
 const badge = (page: Page) => page.locator('.badge').first();
@@ -58,7 +58,7 @@ test('Employee submits → Procurement forwards → Manager rejects → Employee
 
   // 2. Procurement adds a supplier and a quotation, then forwards, in the browser.
   await logIn(page, accounts.procurement);
-  await expect(page).toHaveURL(/\/procurement\/requests$/);
+  await expect(page).toHaveURL(/\/procurement$/);
   await page.goto('/procurement/suppliers');
   const addSupplier = page.getByRole('form', { name: 'Add a supplier' });
   await addSupplier.getByLabel('Name').fill(supplier);
@@ -83,8 +83,10 @@ test('Employee submits → Procurement forwards → Manager rejects → Employee
   await page.getByRole('button', { name: 'Log out' }).click();
   await expect(page).toHaveURL(/\/login$/);
 
-  // 3. The Manager lands on their own requests awaiting a decision and opens this one.
+  // 3. The Manager lands on the Overview, goes to their own requests awaiting a decision and opens this one.
   await logIn(page, accounts.manager);
+  await expect(page).toHaveURL(/\/manager$/);
+  await openRequests(page);
   await expect(page).toHaveURL(/\/manager\/requests$/);
   await expect(page.getByLabel('Status')).toHaveValue('PENDING_APPROVAL');
   await expect(page.getByLabel('Manager', { exact: true })).toHaveValue('me');
@@ -192,9 +194,9 @@ test('Stale screen: another Manager decides first; the page shows their decision
 test('Only Managers reach the Manager screens', async ({ page }) => {
   await page.goto('/manager/requests');
   await logIn(page, accounts.procurement);
-  await expect(page).toHaveURL(/\/procurement\/requests$/);
+  await expect(page).toHaveURL(/\/procurement$/);
   await page.goto('/manager/requests');
-  await expect(page).toHaveURL(/\/procurement\/requests$/);
+  await expect(page).toHaveURL(/\/procurement$/);
 
   // The API, not the screen, is what refuses: Procurement cannot approve.
   const procurement = await ApiSession.login(accounts.procurement);
@@ -207,9 +209,9 @@ test('Only Managers reach the Manager screens', async ({ page }) => {
   await page.getByRole('button', { name: 'Log out' }).click();
   await expect(page).toHaveURL(/\/login$/);
   await logIn(page, accounts.manager);
-  await expect(page).toHaveURL(/\/manager\/requests$/);
+  await expect(page).toHaveURL(/\/manager$/);
   await page.goto('/requests');
-  await expect(page).toHaveURL(/\/manager\/requests$/);
+  await expect(page).toHaveURL(/\/manager$/);
 });
 
 test('Two Managers: only the assigned one decides; Procurement reassigns; the requester sees no names', async ({ page }) => {
@@ -273,6 +275,8 @@ test('Two Managers: only the assigned one decides; Procurement reassigns; the re
 
   // 4. The new Manager has it in their inbox and rejects it.
   await logIn(page, accounts.manager2);
+  await expect(page).toHaveURL(/\/manager$/);
+  await openRequests(page);
   await expect(page).toHaveURL(/\/manager\/requests$/);
   await page.getByRole('link', { name: new RegExp(title) }).click();
   const reject = page.getByRole('form', { name: 'Reject' });

@@ -33,6 +33,7 @@ Source of truth together with MVP requirements (revision 2) and the conceptual d
 | 2.0 | `GET /api/managers` (Procurement only). `GET /api/requests?assigned_to=me` (Managers) / `assigned_to=none` (staff). |
 | 2.0 | Employee history shows both assignment events as one generic `MANAGER_ASSIGNMENT_CHANGED` with `actor_role` only: never Manager names, ids or the reason (§5). |
 | 2.0 (schema) | Approval-level columns and database backstops for the planned two-level approval (§7). Schema only: no endpoint, request body or response changes, every request still has one level, and nothing about levels is returned. |
+| 2.1 | `GET /api/overview` (Procurement and Managers): read-only dashboard figures over every non-draft request, plus the requests waiting for the caller (§2.6, §3.5). No other endpoint changes. |
 
 ## Conventions
 
@@ -54,6 +55,7 @@ Source of truth together with MVP requirements (revision 2) and the conceptual d
 | Shared reads | `GET /api/currencies` | Fixed currency list (D4) |
 | | `GET /api/requests` | Role-scoped list |
 | | `GET /api/requests/{id}` | Role-shaped detail (items, history; staff also quotations) |
+| Staff | `GET /api/overview` | Dashboard figures and the caller's waiting requests (Procurement, Manager) |
 | Employee | `POST /api/requests` | Create DRAFT (T0) |
 | | `PUT /api/requests/{id}` | Replace draft content and items |
 | | `POST /api/requests/{id}/submit` | T1 |
@@ -201,6 +203,31 @@ assignment on a decided request is 409 `REQUEST_FINAL`.
 
 Staff history entries gain `assignment`: `null`, or for these two events
 `{ "previous_manager": {id,name}|null, "assigned_manager": {id,name}, "reason": "…" }`.
+
+### 2.6 Staff overview
+
+| Endpoint | Role | Body | Success | Failures |
+|---|---|---|---|---|
+| `GET /api/overview` | PROCUREMENT, MANAGER | — (no parameters) | 200, same shape for both roles (§3.5) | 401, 403 `FORBIDDEN_ROLE` (Employee) |
+
+Read-only. Every figure covers all non-draft requests, for both roles; only `needs_action` is personal. Drafts never
+appear, not even as a count.
+
+- `status_counts`: always the four non-draft statuses, zero included. Each equals `meta.total` of `GET /api/requests?status=…`.
+- `unassigned_pending`: PENDING_APPROVAL requests without a Manager (legacy, §2.5).
+- `monthly`: exactly 12 entries, oldest first, ending with the current month (UTC); months without events are zeros. Counts
+  the SUBMITTED, APPROVED and REJECTED audit entries by `occurred_at`, so a request can count in one month as submitted and
+  in a later one as decided.
+- `approved_value`: the sum of the selected quotations of APPROVED requests, all time, one entry per currency, ordered by
+  currency; `[]` when nothing is approved. Amounts are never converted or added across currencies.
+- `needs_action`: for Procurement every SUBMITTED request; for a Manager the PENDING_APPROVAL requests whose current
+  `assigned_manager` is the caller. `total` counts all of them; `items` holds at most 6, longest waiting first
+  (`waiting_since`, then `id`).
+  - `waiting_since`: when the request was submitted (Procurement) or forwarded (Manager). A reassignment does not reset it.
+  - `selected_amount`: the selected quotation's amount, `null` while none is selected (always on SUBMITTED).
+
+When the two-level approval workflow ships (§7), a Manager's `needs_action` must follow the Manager of the request's
+current level, not always `assigned_manager`.
 
 ## 3. Example JSON
 
@@ -437,6 +464,41 @@ The comment/reason is **employee-visible** (`decision.note` and the history `not
 
 ```json
 { "code": "VALIDATION_FAILED", "message": "The given data was invalid.", "errors": { "reason": ["The reason field is required."] } }
+```
+
+### 3.5 Staff overview
+
+`GET /api/overview` as Manager M → 200 — `monthly` is shortened here; the real body always has 12 entries:
+
+```json
+{
+  "data": {
+    "status_counts": { "SUBMITTED": 4, "PENDING_APPROVAL": 3, "APPROVED": 12, "REJECTED": 2 },
+    "unassigned_pending": 0,
+    "monthly": [
+      { "month": "2026-11", "submitted": 6, "approved": 5, "rejected": 1 },
+      { "month": "2026-12", "submitted": 3, "approved": 2, "rejected": 0 }
+    ],
+    "approved_value": [
+      { "currency": "EUR", "total_amount": "18250.00" },
+      { "currency": "USD", "total_amount": "4100.50" }
+    ],
+    "needs_action": {
+      "total": 1,
+      "items": [
+        {
+          "id": 100,
+          "title": "Laptops for new hires",
+          "status": "PENDING_APPROVAL",
+          "owner": { "id": 1, "name": "Employee E" },
+          "currency": "EUR",
+          "selected_amount": "2950.00",
+          "waiting_since": "2026-12-02T13:05:40Z"
+        }
+      ]
+    }
+  }
+}
 ```
 
 ## 4. Error contract
