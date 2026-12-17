@@ -106,6 +106,10 @@ The second Manager ("Dev Manager Two") exists so that assignment can be tried lo
 to an existing development database, leaving every other user and request as it is (idempotent):
 `php artisan db:seed --class=DevSecondManagerSeeder`.
 
+To fill the staff Overview locally, `php artisan db:seed --class=DemoDataSeeder` adds about a year of fictional
+requests and six suppliers through the real actions. It changes nothing already there, and a second run adds nothing.
+There is no undo (audit entries are immutable), so back up the database first if you may want it back.
+
 ## Where things live
 
 | Concern | Location |
