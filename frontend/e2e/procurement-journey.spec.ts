@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { ApiSession, accounts } from './support/api';
-import { logIn, unique } from './support/ui';
+import { logIn, openRequests, unique } from './support/ui';
 
 const quotationsTable = (page: Page) => page.getByRole('region', { name: 'Quotations' });
 const revision = (page: Page) => page.getByTestId('quotation-revision');
@@ -37,10 +37,12 @@ test('Employee submits, Procurement adds quotations and forwards, the request is
   await page.getByRole('button', { name: 'Log out' }).click();
   await expect(page).toHaveURL(/\/login$/);
 
-  // 2. Procurement logs in and lands on its own request list (not the Employee screens).
+  // 2. Procurement logs in, lands on its Overview (not the Employee screens) and opens its request list.
   await logIn(page, accounts.procurement);
+  await expect(page).toHaveURL(/\/procurement$/);
+  await openRequests(page);
   await expect(page).toHaveURL(/\/procurement\/requests$/);
-  await expect(page.getByRole('heading', { name: 'Requests' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
 
   // 3. Suppliers: add two, find one by searching, and edit it.
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Suppliers' }).click();

@@ -9,3 +9,7 @@ export async function logIn(page: Page, email: string) {
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Log in' }).click();
 }
+
+/** From any staff screen to the role's request list, through the navigation. */
+export const openRequests = (page: Page) =>
+  page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Requests' }).click();

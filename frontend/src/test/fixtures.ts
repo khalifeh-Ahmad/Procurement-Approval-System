@@ -1,4 +1,4 @@
-import type { EmployeeRequestDetail, Quotation, StaffRequestDetail, Supplier, User } from '@/lib/api/types';
+import type { EmployeeRequestDetail, Overview, OverviewActionItem, Quotation, StaffRequestDetail, Supplier, User } from '@/lib/api/types';
 
 export const employee: User = { id: 1, name: 'Dev Employee', email: 'employee@procurement.test', role: 'EMPLOYEE' };
 
@@ -147,5 +147,42 @@ export function decided(
       ...request.history,
       { event: outcome, from_status: 'PENDING_APPROVAL', to_status: outcome, actor: decidedBy, occurred_at: decidedAt, note, forwarding_snapshot: null, assignment: null },
     ],
+  };
+}
+
+/** A request in `needs_action` as Procurement gets it (contract §3.5): SUBMITTED, nothing selected. */
+export function actionItem(overrides: Partial<OverviewActionItem> = {}): OverviewActionItem {
+  return {
+    id: 100,
+    title: 'Laptops for new hires',
+    status: 'SUBMITTED',
+    owner: { id: 1, name: 'Dev Employee' },
+    currency: 'EUR',
+    selected_amount: null,
+    waiting_since: '2026-12-02T13:05:40Z',
+    ...overrides,
+  };
+}
+
+/** GET /api/overview (contract §3.5): January to December 2026, the current month last. */
+export function overview(overrides: Partial<Overview> = {}): Overview {
+  const submitted = [1, 0, 2, 3, 4, 5, 3, 6, 4, 5, 7, 2];
+  const approved = [0, 1, 0, 2, 3, 4, 2, 5, 3, 4, 5, 1];
+  const rejected = [0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 2];
+  return {
+    status_counts: { SUBMITTED: 4, PENDING_APPROVAL: 8, APPROVED: 30, REJECTED: 7 },
+    unassigned_pending: 0,
+    monthly: submitted.map((count, i) => ({
+      month: `2026-${String(i + 1).padStart(2, '0')}`,
+      submitted: count,
+      approved: approved[i],
+      rejected: rejected[i],
+    })),
+    approved_value: [
+      { currency: 'EUR', total_amount: '18250.00' },
+      { currency: 'USD', total_amount: '4100.50' },
+    ],
+    needs_action: { total: 1, items: [actionItem()] },
+    ...overrides,
   };
 }
