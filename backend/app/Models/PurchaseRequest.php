@@ -57,6 +57,12 @@ class PurchaseRequest extends Model
         return $this->belongsTo(User::class, 'assigned_manager_id');
     }
 
+    /** Staff-only data, like quotations(). NULL before forwarding. */
+    public function selectedQuotation(): BelongsTo
+    {
+        return $this->belongsTo(Quotation::class, 'selected_quotation_id');
+    }
+
     public function items(): HasMany
     {
         return $this->hasMany(RequestedItem::class)->orderBy('id');
