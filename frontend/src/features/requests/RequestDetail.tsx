@@ -56,11 +56,11 @@ export function RequestDetail({ id }: { id: number }) {
 
   return (
     <article className="stack">
-      <p>
+      <p className="back-link">
         <Link href="/requests">← My requests</Link>
       </p>
 
-      <div className="page-head">
+      <div className="page-head detail-head">
         <div>
           <h1>{request.title || <em className="muted">Untitled draft</em>}</h1>
           <p className="muted">
@@ -100,19 +100,25 @@ export function RequestDetail({ id }: { id: number }) {
 
       {request.decision && <DecisionPanel decision={request.decision} />}
 
-      <section className="card" aria-labelledby="details-heading">
-        <h2 id="details-heading">Details</h2>
-        <dl className="details">
-          <dt>Currency</dt>
-          <dd>{request.currency ?? <span className="muted">Not set</span>}</dd>
-          <dt>Justification</dt>
-          <dd className="note">{request.justification ?? <span className="muted">Not set</span>}</dd>
-        </dl>
-      </section>
+      <div className="detail-grid">
+        <div className="stack">
+          <section className="card" aria-labelledby="details-heading">
+            <h2 id="details-heading">Details</h2>
+            <dl className="details">
+              <dt>Currency</dt>
+              <dd>{request.currency ?? <span className="muted">Not set</span>}</dd>
+              <dt>Justification</dt>
+              <dd className="note">{request.justification ?? <span className="muted">Not set</span>}</dd>
+            </dl>
+          </section>
 
-      <ItemsTable items={request.items} />
+          <ItemsTable items={request.items} />
+        </div>
 
-      <History entries={request.history} />
+        <div className="stack">
+          <History entries={request.history} />
+        </div>
+      </div>
     </article>
   );
 }

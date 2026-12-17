@@ -51,11 +51,11 @@ export function ProcurementRequestDetail({ id }: { id: number }) {
 
   return (
     <article className="stack">
-      <p>
+      <p className="back-link">
         <Link href="/procurement/requests">← Requests</Link>
       </p>
 
-      <div className="page-head">
+      <div className="page-head detail-head">
         <div>
           <h1>{request.title || <em className="muted">Untitled</em>}</h1>
           <p className="muted">
@@ -71,60 +71,66 @@ export function ProcurementRequestDetail({ id }: { id: number }) {
 
       {request.decision && <DecisionPanel decision={request.decision} />}
 
-      <section className="card" aria-labelledby="details-heading">
-        <h2 id="details-heading">Details</h2>
-        <dl className="details">
-          <dt>Requested by</dt>
-          <dd>{request.owner.name}</dd>
-          <dt>Currency</dt>
-          <dd>{request.currency ?? <span className="muted">Not set</span>}</dd>
-          <dt>Justification</dt>
-          <dd className="note">{request.justification ?? <span className="muted">Not set</span>}</dd>
-        </dl>
-      </section>
+      <div className="detail-grid">
+        <div className="stack">
+          <section className="card" aria-labelledby="details-heading">
+            <h2 id="details-heading">Details</h2>
+            <dl className="details">
+              <dt>Requested by</dt>
+              <dd>{request.owner.name}</dd>
+              <dt>Currency</dt>
+              <dd>{request.currency ?? <span className="muted">Not set</span>}</dd>
+              <dt>Justification</dt>
+              <dd className="note">{request.justification ?? <span className="muted">Not set</span>}</dd>
+            </dl>
+          </section>
 
-      <ItemsTable items={request.items} />
+          <ItemsTable items={request.items} />
 
-      <Quotations
-        request={request}
-        onChanged={(updated) => {
-          setStale(null);
-          replace(updated);
-        }}
-        onStale={showStale}
-      />
+          <Quotations
+            request={request}
+            onChanged={(updated) => {
+              setStale(null);
+              replace(updated);
+            }}
+            onStale={showStale}
+          />
 
-      {request.forwarding ? (
-        <ForwardingSummary request={request} />
-      ) : request.allowed_actions.includes('forward') ? (
-        <ForwardForm
-          request={request}
-          onForwarded={(updated) => {
-            setStale(null);
-            replace(updated);
-          }}
-          onStale={showStale}
-        />
-      ) : (
-        request.status === 'SUBMITTED' &&
-        request.allowed_actions.includes('add_quotation') && (
-          <p className="notice notice-info">Add at least one quotation before forwarding the request to the Manager.</p>
-        )
-      )}
+          {request.forwarding ? (
+            <ForwardingSummary request={request} />
+          ) : request.allowed_actions.includes('forward') ? (
+            <ForwardForm
+              request={request}
+              onForwarded={(updated) => {
+                setStale(null);
+                replace(updated);
+              }}
+              onStale={showStale}
+            />
+          ) : (
+            request.status === 'SUBMITTED' &&
+            request.allowed_actions.includes('add_quotation') && (
+              <p className="notice notice-info">Add at least one quotation before forwarding the request to the Manager.</p>
+            )
+          )}
+        </div>
 
-      {request.allowed_actions.includes('assign_manager') && (
-        <AssignmentPanel
-          key={request.assigned_manager?.id ?? 'none'}
-          request={request}
-          onAssigned={(updated) => {
-            setStale(null);
-            replace(updated);
-          }}
-          onStale={showStale}
-        />
-      )}
+        <div className="stack">
+          {request.allowed_actions.includes('assign_manager') && (
+            <AssignmentPanel
+              key={request.assigned_manager?.id ?? 'none'}
+              request={request}
+              onAssigned={(updated) => {
+                setStale(null);
+                replace(updated);
+              }}
+              onStale={showStale}
+            />
+          )}
 
-      <StaffHistory entries={request.history} />
+          <StaffHistory entries={request.history} />
+        </div>
+      </div>
     </article>
   );
 }

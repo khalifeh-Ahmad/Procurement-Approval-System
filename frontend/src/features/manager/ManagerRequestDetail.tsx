@@ -59,11 +59,11 @@ export function ManagerRequestDetail({ id }: { id: number }) {
 
   return (
     <article className="stack">
-      <p>
+      <p className="back-link">
         <Link href="/manager/requests">← Requests</Link>
       </p>
 
-      <div className="page-head">
+      <div className="page-head detail-head">
         <div>
           <h1>{request.title || <em className="muted">Untitled</em>}</h1>
           <p className="muted">
@@ -85,41 +85,47 @@ export function ManagerRequestDetail({ id }: { id: number }) {
 
       <NotYoursNotice request={request} />
 
-      <ForwardingSummary request={request} heading="Procurement recommendation" />
+      <div className="detail-grid">
+        <div className="stack">
+          <ForwardingSummary request={request} heading="Procurement recommendation" />
 
-      <section className="card" aria-labelledby="details-heading">
-        <h2 id="details-heading">Details</h2>
-        <dl className="details">
-          <dt>Requested by</dt>
-          <dd>{request.owner.name}</dd>
-          <dt>Currency</dt>
-          <dd>{request.currency ?? <span className="muted">Not set</span>}</dd>
-          <dt>Justification</dt>
-          <dd className="note">{request.justification ?? <span className="muted">Not set</span>}</dd>
-        </dl>
-      </section>
+          <section className="card" aria-labelledby="details-heading">
+            <h2 id="details-heading">Details</h2>
+            <dl className="details">
+              <dt>Requested by</dt>
+              <dd>{request.owner.name}</dd>
+              <dt>Currency</dt>
+              <dd>{request.currency ?? <span className="muted">Not set</span>}</dd>
+              <dt>Justification</dt>
+              <dd className="note">{request.justification ?? <span className="muted">Not set</span>}</dd>
+            </dl>
+          </section>
 
-      <ItemsTable items={request.items} />
+          <ItemsTable items={request.items} />
 
-      <Quotations
-        request={request}
-        intro="Recorded by Procurement. The highlighted quotation is the one they recommend."
-      />
+          <Quotations
+            request={request}
+            intro="Recorded by Procurement. The highlighted quotation is the one they recommend."
+          />
 
-      <DecisionForms
-        request={request}
-        onDecided={(updated) => {
-          setRefused(null);
-          setDecidedHere(true);
-          replace(updated);
-        }}
-        onStale={(error, unsent) => {
-          setRefused({ error, unsent });
-          refresh();
-        }}
-      />
+          <DecisionForms
+            request={request}
+            onDecided={(updated) => {
+              setRefused(null);
+              setDecidedHere(true);
+              replace(updated);
+            }}
+            onStale={(error, unsent) => {
+              setRefused({ error, unsent });
+              refresh();
+            }}
+          />
+        </div>
 
-      <StaffHistory entries={request.history} />
+        <div className="stack">
+          <StaffHistory entries={request.history} />
+        </div>
+      </div>
     </article>
   );
 }
