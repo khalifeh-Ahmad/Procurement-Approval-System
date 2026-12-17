@@ -2,9 +2,12 @@
 
 - Employee (slice 5, `/requests`): login/logout, session restoration, request list and detail, draft
   create/edit with items, submit, status and Employee-visible history.
-- Procurement (slice 6, `/procurement`): submitted requests with staff details, supplier search/add/edit,
-  quotation add/edit/delete, the quotation revision, and forwarding to the Manager.
-- Manager (slice 7, `/manager`): requests awaiting a decision (other statuses through the filter), the request
+- Overview (`/procurement` and `/manager`): where staff land after login. What is waiting for the caller, submitted
+  and decided requests per month, approved value per currency, and the status mix, all from `GET /api/overview`.
+- Procurement (slice 6, `/procurement/requests` and `/procurement/suppliers`): submitted requests with staff
+  details, supplier search/add/edit, quotation add/edit/delete, the quotation revision, and forwarding to the
+  Manager.
+- Manager (slice 7, `/manager/requests`): requests awaiting a decision (other statuses through the filter), the request
   with its quotations and Procurement's recommendation, approve with an optional comment or reject with a
   required reason, and the final decision read-only.
 - Manager assignment (slice 8): Procurement chooses the responsible Manager when forwarding, and can assign or
@@ -27,7 +30,8 @@ npm run dev                  # http://localhost:3000
 
 Open `http://localhost:3000`, not `127.0.0.1:3000`: the session and XSRF cookies are per host.
 Log in with a development account from `../backend/README.md` (Employee: `employee@procurement.test`,
-Procurement: `procurement@procurement.test`, Managers: `manager@procurement.test`, `manager2@procurement.test`). Each role lands on its own screens.
+Procurement: `procurement@procurement.test`, Managers: `manager@procurement.test`, `manager2@procurement.test`).
+Employees land on their own requests; Procurement and Managers land on their Overview.
 
 ## Checks
 
@@ -84,7 +88,9 @@ suite rebuilds it.
 | Employee screens | `src/features/requests/*`, routes in `src/app/(employee)/` |
 | Procurement screens | `src/features/procurement/*`, routes in `src/app/procurement/` |
 | Manager screens | `src/features/manager/*`, routes in `src/app/manager/` |
+| Staff Overview and its chart | `src/features/staff/StaffOverview.tsx`, `OverviewChart.tsx` |
 | Shared staff list, history, loading | `src/features/staff/*` |
+| Design tokens and every style | `src/app/globals.css` |
 | Showing 401/403/404/409/419/422/429 | `src/components/ProblemNotice.tsx` |
 
 - **Session.** Sanctum SPA cookies only. The browser calls the API directly with `credentials: 'include'`. The
@@ -104,7 +110,13 @@ suite rebuilds it.
 - **Roles are kept apart.** Employee and staff responses have separate types, and Employee screens only use
   the Employee ones. The API decides the shape from the session's role; the screens never filter fields.
 - **Money.** Amounts are decimal strings (`"2950.00"`) from input to API to screen; they are never parsed into
-  numbers. The API validates the format.
+  numbers. The API validates the format. The Overview groups thousands on the string, and lists one total per
+  currency; it never adds currencies together.
+- **Look.** Dark only: glass panels over a leaf photo. The font is Urbanist through `next/font/google`; it is
+  downloaded when the app is built (so the build needs network access) and then served by the app itself. It has no
+  tabular figures, so amounts are right-aligned. The photo, `public/sage-leaves.webp`, is "A close up of a plant"
+  by Susie Burleson, from Unsplash (https://unsplash.com/photos/lY5hrd1enZw, Unsplash License). Text contrast
+  depends on the scrim over it: recheck it if the photo is replaced.
 - **Quotation revision and forwarding.** Every quotation add/edit/delete raises the request's
   `quotation_revision`. Forwarding sends the revision on screen as `expected_quotation_revision`. If it is no
   longer current (409 `QUOTATIONS_CHANGED`), or any other 409 or a 404 hits a quotation change or forward,
