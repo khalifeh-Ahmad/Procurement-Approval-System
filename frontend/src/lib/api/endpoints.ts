@@ -6,6 +6,7 @@ import type {
   EmployeeRequestDetail,
   EmployeeRequestSummary,
   ForwardInput,
+  Overview,
   Paginated,
   QuotationInput,
   RejectInput,
@@ -71,6 +72,8 @@ export const api = {
     apiRequest<Paginated<StaffRequestSummary>>(withQuery('/api/requests', query)),
 
   getStaffRequest: (id: number) => unwrap(apiRequest<Envelope<StaffRequestDetail>>(`/api/requests/${id}`)),
+
+  getOverview: () => unwrap(apiRequest<Envelope<Overview>>('/api/overview')),
 
   listSuppliers: (query: { search?: string; page?: number } = {}) =>
     apiRequest<Paginated<Supplier>>(withQuery('/api/suppliers', query)),

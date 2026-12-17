@@ -92,7 +92,7 @@ export interface DraftInput {
   items: { description: string | null; quantity: number | null }[];
 }
 
-// ---- Staff (Procurement/Manager) shapes, §3.2–3.4. Never used by Employee screens. ----
+// ---- Staff (Procurement/Manager) shapes, §3.2–3.5. Never used by Employee screens. ----
 
 /** A user named in staff responses (the assigned Manager, a Manager to choose from). */
 export interface UserRef {
@@ -191,6 +191,38 @@ export interface StaffRequestSummary {
   assigned_manager: UserRef | null;
   created_at: string;
   updated_at: string;
+}
+
+/** One UTC month ("2026-12") of business events. */
+export interface OverviewMonth {
+  month: string;
+  submitted: number;
+  approved: number;
+  rejected: number;
+}
+
+/** A request waiting for the current user. */
+export interface OverviewActionItem {
+  id: number;
+  title: string | null;
+  status: RequestStatus;
+  owner: UserRef;
+  currency: string | null;
+  /** Decimal string; null while no quotation is selected. */
+  selected_amount: string | null;
+  waiting_since: string;
+}
+
+/** GET /api/overview (§2.6). Every figure covers all non-draft requests; only `needs_action` is personal. */
+export interface Overview {
+  status_counts: Record<Exclude<RequestStatus, 'DRAFT'>, number>;
+  unassigned_pending: number;
+  /** Always 12 entries, oldest first, ending with the current month. */
+  monthly: OverviewMonth[];
+  /** One decimal-string total per currency; never add them together. */
+  approved_value: { currency: string; total_amount: string }[];
+  /** `total` counts every waiting request; `items` holds at most 6, longest waiting first. */
+  needs_action: { total: number; items: OverviewActionItem[] };
 }
 
 export interface Supplier {

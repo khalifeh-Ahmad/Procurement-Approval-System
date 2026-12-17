@@ -48,13 +48,13 @@ describe('AuthGate (session restoration through /api/me)', () => {
 
     renderGate();
 
-    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/manager/requests'));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/manager'));
     expect(screen.queryByText('Employee screen')).not.toBeInTheDocument();
   });
 
   it.each([
     ['an Employee', employee, '/requests'],
-    ['Procurement', procurementUser, '/procurement/requests'],
+    ['Procurement', procurementUser, '/procurement'],
   ])('sends %s away from the Manager screens', async (_label, user, home) => {
     vi.mocked(api.me).mockResolvedValue(user);
 
@@ -90,7 +90,7 @@ describe('AuthGate (session restoration through /api/me)', () => {
 
     renderGate();
 
-    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/procurement/requests'));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/procurement'));
     expect(screen.queryByText('Employee screen')).not.toBeInTheDocument();
   });
 

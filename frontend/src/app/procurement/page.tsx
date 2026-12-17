@@ -1,5 +1,5 @@
-import { redirect } from 'next/navigation';
+import { StaffOverview } from '@/features/staff/StaffOverview';
 
 export default function ProcurementHome() {
-  redirect('/procurement/requests');
+  return <StaffOverview role="PROCUREMENT" />;
 }

@@ -1,8 +1,8 @@
 import type { Role } from '@/lib/api/types';
 
-/** Where each role's screens start. */
+/** Where each role's screens start: staff on their Overview, Employees on their own requests. */
 export const ROLE_HOMES: Record<Role, string> = {
   EMPLOYEE: '/requests',
-  PROCUREMENT: '/procurement/requests',
-  MANAGER: '/manager/requests',
+  PROCUREMENT: '/procurement',
+  MANAGER: '/manager',
 };

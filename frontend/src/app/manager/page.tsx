@@ -1,5 +1,5 @@
-import { redirect } from 'next/navigation';
+import { StaffOverview } from '@/features/staff/StaffOverview';
 
 export default function ManagerHome() {
-  redirect('/manager/requests');
+  return <StaffOverview role="MANAGER" />;
 }
