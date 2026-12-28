@@ -8,15 +8,18 @@ use App\Enums\Role;
 use App\Http\Resources\Concerns\FormatsDates;
 use App\Http\Resources\ItemResource;
 use App\Models\PurchaseRequest;
+use App\Support\ApprovalPolicy;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * Procurement/Manager request detail (AC6.3). `assigned_manager`, `forwarding` and each history
- * entry's `forwarding_snapshot` and `assignment` are staff-only (AC6.2).
+ * Procurement/Manager request detail (AC6.3). `assigned_manager`, `approval`, `approval_policy`,
+ * `forwarding`, every `approval_level` and each history entry's `forwarding_snapshot` and `assignment`
+ * are staff-only (AC6.2).
  *
- * `assigned_manager` is the CURRENT Manager; `forwarding_snapshot.assigned_manager` is the one chosen
- * at forwarding time and never changes. They differ after a MANAGER_REASSIGNED entry.
+ * `assigned_manager` (level 1) and `approval.second_manager` (level 2) are the CURRENT Managers;
+ * `forwarding_snapshot` holds the ones chosen at forwarding time and never changes. They differ after
+ * a MANAGER_REASSIGNED entry.
  *
  * @mixin PurchaseRequest
  */
@@ -28,7 +31,7 @@ class StaffRequestDetail extends JsonResource
     public static function for(PurchaseRequest $purchaseRequest): self
     {
         return new self($purchaseRequest->load([
-            'owner', 'assignedManager', 'items', 'quotations',
+            'owner', 'assignedManager', 'secondManager', 'items', 'quotations',
             'auditEntries.actor', 'auditEntries.previousManager', 'auditEntries.assignedManager',
         ]));
     }
@@ -38,6 +41,7 @@ class StaffRequestDetail extends JsonResource
         $decision = $this->auditEntries->first(
             fn ($entry) => in_array($entry->event, [AuditEvent::Approved, AuditEvent::Rejected], true)
         );
+        $submitted = $this->status === RequestStatus::Submitted;
         $forwarded = $this->auditEntries->first(fn ($entry) => $entry->event === AuditEvent::Forwarded);
 
         return [
@@ -48,9 +52,18 @@ class StaffRequestDetail extends JsonResource
             'status' => $this->status->value,
             'owner' => ['id' => $this->owner->id, 'name' => $this->owner->name],
             'assigned_manager' => $this->userRef($this->assignedManager),
+            'approval' => $this->approval_levels === null ? null : [
+                'levels' => $this->approval_levels,
+                'current_level' => $this->current_approval_level,
+                // The threshold frozen at forwarding. Null: forwarded before the policy, one level.
+                'threshold' => $this->approval_threshold === null ? null : ['amount' => $this->approval_threshold, 'currency' => $this->currency],
+                'second_manager' => $this->userRef($this->secondManager),
+            ],
+            // What forwarding would apply now; once forwarded, `approval.threshold` is what counts.
+            'approval_policy' => $submitted ? ['amount' => ApprovalPolicy::thresholdFor($this->currency), 'currency' => $this->currency] : null,
             'items' => ItemResource::collection($this->items),
             'quotation_revision' => $this->quotation_revision,
-            'quotations' => QuotationResource::collection($this->quotations),
+            'quotations' => $this->quotations->map(fn ($quotation) => new QuotationResource($quotation, $submitted))->all(),
             // Who forwarded and when come from the FORWARDED audit entry, the single record of it.
             'forwarding' => $this->selected_quotation_id === null ? null : [
                 'selected_quotation_id' => $this->selected_quotation_id,
@@ -63,6 +76,7 @@ class StaffRequestDetail extends JsonResource
                 'note' => $decision->note,
                 'decided_by' => $this->actorOf($decision),
                 'decided_at' => $this->iso($decision->occurred_at),
+                'approval_level' => $this->approvalLevelOf($decision),
             ],
             'history' => $this->auditEntries->map(fn ($entry) => [
                 'event' => $entry->event->value,
@@ -73,6 +87,7 @@ class StaffRequestDetail extends JsonResource
                 'note' => $entry->note,
                 'forwarding_snapshot' => $this->snapshotOf($entry),
                 'assignment' => $this->assignmentOf($entry),
+                'approval_level' => $this->approvalLevelOf($entry),
             ])->all(),
             'allowed_actions' => $this->allowedActions($request),
             'created_at' => $this->iso($this->created_at),
@@ -86,13 +101,17 @@ class StaffRequestDetail extends JsonResource
         $user = $request->user();
         $role = $user?->role;
 
-        // Every Manager sees the request; only the assigned one may decide it.
+        // Every Manager sees the request; only the Manager of the current level may decide it.
         if ($role === Role::Manager && $this->status === RequestStatus::PendingApproval) {
-            return $this->assigned_manager_id !== null && $this->assigned_manager_id === $user->id ? ['approve', 'reject'] : [];
+            return $this->currentApproverId() === $user->id ? ['approve', 'reject'] : [];
         }
 
         if ($role === Role::Procurement && $this->status === RequestStatus::PendingApproval) {
-            return ['assign_manager'];
+            // Level 1 is frozen once it has approved.
+            return [
+                ...($this->current_approval_level === 1 ? ['assign_manager'] : []),
+                ...($this->approval_levels === 2 ? ['assign_second_manager'] : []),
+            ];
         }
 
         if ($role === Role::Procurement && $this->status === RequestStatus::Submitted) {
@@ -126,6 +145,12 @@ class StaffRequestDetail extends JsonResource
             'assigned_manager' => isset($details['assigned_manager_id'])
                 ? ['id' => $details['assigned_manager_id'], 'name' => $details['assigned_manager_name']]
                 : null,
+            // Absent on entries written before the threshold policy (v2.2).
+            'approval_levels' => $details['approval_levels'] ?? null,
+            'approval_threshold' => $details['approval_threshold'] ?? null,
+            'second_manager' => isset($details['second_manager_id'])
+                ? ['id' => $details['second_manager_id'], 'name' => $details['second_manager_name']]
+                : null,
         ];
     }
 
@@ -141,6 +166,12 @@ class StaffRequestDetail extends JsonResource
             'assigned_manager' => $this->userRef($entry->assignedManager),
             'reason' => $entry->restricted_details['reason'],
         ];
+    }
+
+    /** Stored NULL on entries older than approval levels, which all belong to level 1. */
+    private function approvalLevelOf($entry): ?int
+    {
+        return $entry->event->hasApprovalLevel() ? $entry->approval_level ?? 1 : null;
     }
 
     private function userRef($user): ?array

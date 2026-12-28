@@ -9,9 +9,9 @@ use App\Models\PurchaseRequest;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * Procurement forwards a SUBMITTED request to the Manager (T2). By the time this runs, the role
+ * Procurement forwards a SUBMITTED request to the Manager, or to two Managers (T2). By the time this runs, the role
  * (403), the request's visibility (404: staff never see drafts) and the input shape (422) have been
- * checked. State, revision and quotation rules are checked in the action, under the row lock.
+ * checked. State, revision, quotation rules and Managers are checked in the action, under the row lock.
  */
 class ForwardController extends Controller
 {

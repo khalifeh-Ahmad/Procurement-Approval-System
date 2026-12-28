@@ -23,8 +23,8 @@ class ApiException extends RuntimeException
     }
 
     /**
-     * A Manager may see every non-draft request but decide only those assigned to them. Unlike
-     * FORBIDDEN_ROLE, this is decided under the request row lock, after the state checks.
+     * A Manager may see every non-draft request but decide only those whose current approval level is
+     * theirs. Unlike FORBIDDEN_ROLE, this is decided under the request row lock, after the state checks.
      */
     public static function notAssignedManager(): self
     {

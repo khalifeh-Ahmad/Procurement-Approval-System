@@ -10,6 +10,7 @@ use App\Actions\SubmitRequest;
 use App\Enums\RequestStatus;
 use App\Models\Supplier;
 use App\Models\User;
+use App\Support\ApprovalPolicy;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
@@ -147,21 +148,36 @@ class DemoDataSeeder extends Seeder
 
                     Carbon::setTestNow($step['forwarded']);
                     $manager = $users[$step['manager']];
+                    // At or above the demo threshold, the other Manager gives the second approval.
+                    $second = ApprovalPolicy::levelsFor($this->money($cents), $currency) === 2
+                        ? $users[array_values(array_diff(array_keys(self::PENDING), [$step['manager']]))[0]]
+                        : null;
                     $request = $forward->handle($request, $procurement, [
                         'selected_quotation_id' => $request->quotations()->orderBy('id')->firstOrFail()->id,
                         'recommendation_reason' => 'Lowest offer that meets the request.',
                         'expected_quotation_revision' => $request->quotation_revision,
                         'assigned_manager_id' => $manager->id,
+                        'second_manager_id' => $second?->id,
                     ]);
 
                     if ($step['decided'] === null) {
                         continue;
                     }
 
+                    if ($i % 6 === 4) {
+                        Carbon::setTestNow($step['decided']);
+                        $decide->handle($request, $manager, RequestStatus::Rejected, 'Not in this year’s budget.', 1);
+
+                        continue;
+                    }
+
+                    if ($second !== null) {
+                        Carbon::setTestNow($step['decided']->subDay());
+                        $request = $decide->handle($request, $manager, RequestStatus::Approved, null, 1);
+                    }
+
                     Carbon::setTestNow($step['decided']);
-                    $i % 6 === 4
-                        ? $decide->handle($request, $manager, RequestStatus::Rejected, 'Not in this year’s budget.')
-                        : $decide->handle($request, $manager, RequestStatus::Approved, null);
+                    $decide->handle($request, $second ?? $manager, RequestStatus::Approved, null, $request->current_approval_level);
                 }
             });
         } finally {

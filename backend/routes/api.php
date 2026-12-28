@@ -50,13 +50,13 @@ Route::middleware('auth:sanctum')->group(function () {
 
         Route::post('/requests/{purchaseRequest}/forward', ForwardController::class);
 
-        // The Manager is chosen when forwarding; afterwards only Procurement may assign or change it.
+        // The Managers are chosen when forwarding; afterwards only Procurement may assign or change them.
         Route::get('/managers', ManagerController::class);
         Route::post('/requests/{purchaseRequest}/assignment', AssignmentController::class);
     });
 
-    // Only Managers decide, and only on requests assigned to them (checked under the row lock).
-    // One decision level: approve or reject a PENDING_APPROVAL request.
+    // Only Managers decide, and only at an approval level assigned to them (checked under the row
+    // lock). Approving level 1 of a two-level request is not final; every other decision is.
     Route::middleware('role:MANAGER')->group(function () {
         Route::post('/requests/{purchaseRequest}/approve', [DecisionController::class, 'approve']);
         Route::post('/requests/{purchaseRequest}/reject', [DecisionController::class, 'reject']);

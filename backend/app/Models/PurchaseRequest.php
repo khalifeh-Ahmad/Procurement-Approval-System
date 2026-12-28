@@ -51,10 +51,19 @@ class PurchaseRequest extends Model
         return $this->belongsTo(User::class, 'owner_id');
     }
 
-    /** The current responsible Manager (staff-only). NULL before forwarding, and on legacy requests. */
+    /**
+     * The level-1 Manager (staff-only): the current one, or once level 1 has approved, the one who
+     * approved. NULL before forwarding, and on legacy requests.
+     */
     public function assignedManager(): BelongsTo
     {
         return $this->belongsTo(User::class, 'assigned_manager_id');
+    }
+
+    /** The level-2 Manager (staff-only). NULL unless the request needs two approvals. */
+    public function secondManager(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'second_manager_id');
     }
 
     /** Staff-only data, like quotations(). NULL before forwarding. */
@@ -83,7 +92,7 @@ class PurchaseRequest extends Model
      * The single visibility rule (AC6.1, AC6.3, N1, N6):
      * an Employee sees only their own requests (drafts included);
      * Procurement and Managers see every request that is not a DRAFT.
-     * Visibility is not permission: only the assigned Manager may decide (DecideRequest).
+     * Visibility is not permission: only the Manager of the current level may decide (DecideRequest).
      */
     public function scopeVisibleTo(Builder $query, User $user): void
     {
@@ -92,6 +101,25 @@ class PurchaseRequest extends Model
         } else {
             $query->where('owner_id', $user->id);
         }
+    }
+
+    /**
+     * The Manager of the current approval level: the only one who may decide while the request is
+     * PENDING_APPROVAL. NULL on a legacy request without a Manager. scopeActionableFor() is the same
+     * rule as a query; change them together.
+     */
+    public function currentApproverId(): ?int
+    {
+        return $this->current_approval_level === 2 ? $this->second_manager_id : $this->assigned_manager_id;
+    }
+
+    /** Requests awaiting this Manager's decision now: PENDING_APPROVAL, and currentApproverId() is theirs. */
+    public function scopeActionableFor(Builder $query, User $manager): void
+    {
+        $query->where('status', RequestStatus::PendingApproval->value)
+            ->where(fn (Builder $query) => $query
+                ->where(fn (Builder $query) => $query->where('current_approval_level', 1)->where('assigned_manager_id', $manager->id))
+                ->orWhere(fn (Builder $query) => $query->where('current_approval_level', 2)->where('second_manager_id', $manager->id)));
     }
 
     /**
