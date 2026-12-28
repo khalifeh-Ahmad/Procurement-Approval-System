@@ -34,6 +34,14 @@ Source of truth together with MVP requirements (revision 2) and the conceptual d
 | 2.0 | Employee history shows both assignment events as one generic `MANAGER_ASSIGNMENT_CHANGED` with `actor_role` only: never Manager names, ids or the reason (§5). |
 | 2.0 (schema) | Approval-level columns and database backstops for the planned two-level approval (§7). Schema only: no endpoint, request body or response changes, every request still has one level, and nothing about levels is returned. |
 | 2.1 | `GET /api/overview` (Procurement and Managers): read-only dashboard figures over every non-draft request, plus the requests waiting for the caller (§2.6, §3.5). No other endpoint changes. |
+| 2.2 | Two-level approval by amount (§2.3.1, §2.4.1). A **demo policy** (not a business rule, and not an exchange-rate equivalence): `10000.00` in each of EUR, USD, GBP. A selected quotation at or above the threshold of its own currency needs two Manager approvals, below it one; exact decimal comparison, never a conversion. The threshold, the number of levels and both Managers are frozen at forwarding (the Managers may still be reassigned). Requests forwarded before v2.2 stay one level (grandfathered). |
+| 2.2 | **Breaking request bodies:** `forward` requires `second_manager_id` (present, `null` for one level); `approve`/`reject` require `expected_approval_level`; `assignment` requires `level`, and `expected_assigned_manager_id` is that level's current Manager. |
+| 2.2 | Approving level 1 of two records LEVEL_1_APPROVED and keeps the request PENDING_APPROVAL at level 2; approving the last level, or rejecting at any level, is final. Only the Manager of the **current** level may decide (403 `NOT_ASSIGNED_MANAGER`). A stale level is 409 `APPROVAL_LEVEL_CHANGED` with `details.current_approval_level` (§2.4.1, §2.5, §4). |
+| 2.2 | Once level 1 has approved, its Manager can no longer be changed; level 2 may be reassigned at either level; the two Managers always differ (§2.5). `allowed_actions` gains `assign_second_manager`; `assign_manager` is offered only while the current level is 1. |
+| 2.2 | `GET /api/requests?actionable_for=me` (Managers): requests awaiting the caller's decision now (§2.1.1). `assigned_to=me` is unchanged: it is the **level-1** Manager only, in any status. `approver=me` (Managers): requests currently assigned to the caller at **either** level, in any status, so it includes those a level-2 Manager has decided. |
+| 2.2 | Staff shapes gain `approval`, `approval_policy`, `approval_levels_if_selected`, `approval_level` and three `forwarding_snapshot` fields (§3.2–§3.4). |
+| 2.2 | Overview: a Manager's `needs_action` is exactly `actionable_for=me`. At level 2, `waiting_since` is the time of the first approval, not of forwarding. Items gain `approval_level`. A first approval is not counted as an approval (§2.6). |
+| 2.2 | The Employee sees the LEVEL_1_APPROVED event and its comment, nothing else about levels. Accepted: an Employee who knows the policy can infer from that event that the amount is at or above the threshold (§5). |
 
 ## Conventions
 
@@ -63,10 +71,10 @@ Source of truth together with MVP requirements (revision 2) and the conceptual d
 | | `POST /api/requests/{id}/quotations` | Record quotation |
 | | `PATCH /api/requests/{id}/quotations/{qid}` | Edit quotation |
 | | `DELETE /api/requests/{id}/quotations/{qid}` | Remove quotation |
-| | `POST /api/requests/{id}/forward` | T2 (atomic), chooses the Manager |
+| | `POST /api/requests/{id}/forward` | T2 (atomic), chooses the Manager, or both when two approvals are needed |
 | | `GET /api/managers` | Managers to choose from |
-| | `POST /api/requests/{id}/assignment` | Assign or reassign the Manager (PENDING_APPROVAL) |
-| Manager | `POST /api/requests/{id}/approve` | T3 |
+| | `POST /api/requests/{id}/assignment` | Assign or reassign the Manager of one approval level (PENDING_APPROVAL) |
+| Manager | `POST /api/requests/{id}/approve` | T3, or the first of two approvals |
 | | `POST /api/requests/{id}/reject` | T4 |
 
 No endpoint edits/deletes audit entries, deletes drafts, cancels, or sends back.
@@ -78,11 +86,13 @@ When more than one failure condition applies to a call, the response reflects th
 1. 401 — no authenticated session
 2. 403 — the caller's role may never use this endpoint (decided without loading the resource). One exception:
    403 `NOT_ASSIGNED_MANAGER` depends on the request, so it is decided under the row lock **after** the 409 state
-   checks (§2.4.1): a Manager who is not assigned sees the same 409 as anyone else once the request has moved on.
+   checks, the approval level included (§2.4.1): a Manager who is not assigned sees the same 409 as anyone else once
+   the request has moved on.
 3. 404 — resource does not exist or is not visible to the caller
 4. 422 — malformed input (shape, types, lengths, whitespace-only required text)
-5. 409 — current state or quotation revision conflicts (checked under the row lock)
-6. 422 — data-dependent rules (submission completeness, quotation belongs to request, zero quotations, currency mismatch)
+5. 409 — current state, approval level, quotation revision or assignment conflicts (checked under the row lock)
+6. 422 — data-dependent rules (submission completeness, quotation belongs to request, zero quotations, currency mismatch,
+   the Managers chosen for each approval level)
 
 > This describes **which outcome a client observes**, not the order in which framework middleware,
 > form requests or services physically execute. Implementations may evaluate checks in any order
@@ -90,7 +100,8 @@ When more than one failure condition applies to a call, the response reflects th
 > verifies it in the session middleware stack, so a 419 can be returned before authentication is considered.)
 
 Visibility: an Employee sees only their own requests (including drafts). Procurement and Managers see every non-DRAFT request.
-Visibility is not permission: every Manager can read every non-draft request, but only its assigned Manager may decide it.
+Visibility is not permission: every Manager can read every non-draft request, but only the Manager of its current approval
+level may decide it.
 
 ### 2.1 Auth & shared reads
 
@@ -101,8 +112,32 @@ Visibility is not permission: every Manager can read every non-draft request, bu
 | `POST /api/logout` | authenticated | — | 204, session invalidated | 401, 419 |
 | `GET /api/me` | authenticated | — | 200 `{ data: { id, name, email, role } }` | 401 |
 | `GET /api/currencies` | authenticated | — | 200 `{ data: ["EUR","USD","GBP"] }` | 401 |
-| `GET /api/requests?status=&assigned_to=&page=` | all | — | 200 role-shaped summaries; staff rows include `assigned_manager` (`{id,name}` or null). `assigned_to=me` (Managers only): current Manager is the caller. `assigned_to=none` (staff): no Manager (with `status=PENDING_APPROVAL`: legacy requests to assign) | 401, 422 `VALIDATION_FAILED` on bad filter, or `assigned_to` from a role that may not use that value |
+| `GET /api/requests?status=&assigned_to=&approver=&actionable_for=&page=` | all | — | 200 role-shaped summaries; staff rows include `assigned_manager` (`{id,name}` or null) and `approval` (§2.1.1) | 401, 422 `VALIDATION_FAILED` on bad filter, or `assigned_to`/`approver`/`actionable_for` from a role that may not use that value |
 | `GET /api/requests/{id}` | all | — | 200 role-shaped detail | 401, 404 |
+
+#### 2.1.1 Request list filters and the staff row
+
+Filters combine with AND.
+
+| Filter | Role | Meaning |
+|---|---|---|
+| `assigned_to=me` | Manager | The caller is the request's `assigned_manager`: its **level-1** Manager, in any status. |
+| `assigned_to=none` | staff | No level-1 Manager (with `status=PENDING_APPROVAL`: legacy requests to assign). |
+| `approver=me` | Manager | The caller is the request's Manager at **either level**, in any status: awaiting their turn, awaiting their decision, or decided. |
+| `actionable_for=me` | Manager | Awaiting the caller's decision **now**: PENDING_APPROVAL, and the caller is the Manager of the current level. Exactly the requests whose `allowed_actions` offer them `approve`/`reject`. |
+
+- `approver` and `actionable_for` take only `me`; any other value, or any use by Procurement or an Employee, is 422 `VALIDATION_FAILED`.
+- `actionable_for` implies PENDING_APPROVAL: with another `status` the list is empty, not an error.
+- After a first approval the request leaves the level-1 Manager's `actionable_for=me`, stays in their `assigned_to=me`, and
+  enters the level-2 Manager's `actionable_for=me`.
+- Decided for v2.2: `assigned_to=me` keeps its meaning, so a level-2 Manager's requests are never in it. `approver=me` holds
+  them before, during and after their turn. It contains everything in the caller's `assigned_to=me` and `actionable_for=me`.
+- All three follow the **current** assignment: a reassigned request leaves the former Manager's filters and enters the new
+  Manager's. It stays in the unfiltered list, which shows every Manager every non-draft request.
+
+A staff row's `approval` is `null` before forwarding, otherwise
+`{ "levels": 1|2, "current_level": 1|2, "second_manager": {id,name}|null }`. `current_level` is the level awaiting a decision
+or, once decided, the level that gave it.
 
 ### 2.2 Employee
 
@@ -121,9 +156,9 @@ Visibility is not permission: every Manager can read every non-draft request, bu
 | `POST /api/requests/{id}/quotations` | SUBMITTED | `{ supplier_id, total_amount, currency }` | 201 staff detail, revision +1 | 403, 404, 422, 409 `QUOTATIONS_LOCKED` (PENDING_APPROVAL) / `REQUEST_FINAL` (APPROVED, REJECTED), 422 `CURRENCY_MISMATCH` |
 | `PATCH …/quotations/{qid}` | SUBMITTED | subset of create; `supplier_name` snapshot is retaken only if `supplier_id` changes | 200 staff detail, revision +1 | as above + 404 if qid not in request |
 | `DELETE …/quotations/{qid}` | SUBMITTED | — | 200 staff detail, revision +1 | 403, 404, 409 `QUOTATIONS_LOCKED` / `REQUEST_FINAL` |
-| `POST /api/requests/{id}/forward` | SUBMITTED → PENDING_APPROVAL | `{ selected_quotation_id, recommendation_reason, expected_quotation_revision, assigned_manager_id }` — see §2.3.1 | 200 staff detail, revision unchanged | 403, 404, 422 `VALIDATION_FAILED` (shape), 409 `ALREADY_FORWARDED` (PENDING_APPROVAL) / `REQUEST_FINAL` (APPROVED, REJECTED) / `QUOTATIONS_CHANGED`, 422 `NO_QUOTATIONS` / `VALIDATION_FAILED` (quotation not in request; user not a Manager). Any failure stores nothing. |
+| `POST /api/requests/{id}/forward` | SUBMITTED → PENDING_APPROVAL | `{ selected_quotation_id, recommendation_reason, expected_quotation_revision, assigned_manager_id, second_manager_id }` — see §2.3.1 | 200 staff detail, revision unchanged | 403, 404, 422 `VALIDATION_FAILED` (shape), 409 `ALREADY_FORWARDED` (PENDING_APPROVAL) / `REQUEST_FINAL` (APPROVED, REJECTED) / `QUOTATIONS_CHANGED`, 422 `NO_QUOTATIONS` / `VALIDATION_FAILED` (quotation not in request; user not a Manager; second Manager missing, not needed or the same). Any failure stores nothing. |
 | `GET /api/managers` | — | — | 200 `{ data: [ { id, name } ] }`, every MANAGER user, by name | 403 |
-| `POST /api/requests/{id}/assignment` | PENDING_APPROVAL (unchanged) | `{ assigned_manager_id, expected_assigned_manager_id, reason }` — see §2.5 | 200 staff detail | 403, 404, 422 `VALIDATION_FAILED`, 409 `NOT_PENDING_APPROVAL` (SUBMITTED) / `REQUEST_FINAL` / `ASSIGNMENT_CHANGED`. Any failure stores nothing. |
+| `POST /api/requests/{id}/assignment` | PENDING_APPROVAL (unchanged) | `{ level, assigned_manager_id, expected_assigned_manager_id, reason }` — see §2.5 | 200 staff detail | 403, 404, 422 `VALIDATION_FAILED`, 409 `NOT_PENDING_APPROVAL` (SUBMITTED) / `REQUEST_FINAL` / `APPROVAL_LEVEL_CHANGED` / `ASSIGNMENT_CHANGED`. Any failure stores nothing. |
 
 #### 2.3.1 Forwarding rules
 
@@ -132,7 +167,14 @@ Input (422 `VALIDATION_FAILED`, before the resource state is considered):
 - `selected_quotation_id`: required integer ≥ 1.
 - `recommendation_reason`: required string, at most 2000 characters, trimmed; empty or whitespace-only is refused.
 - `expected_quotation_revision`: required integer ≥ 0 — the `quotation_revision` the caller last saw.
-- `assigned_manager_id`: required integer ≥ 1 — the responsible Manager.
+- `assigned_manager_id`: required integer ≥ 1 — the level-1 Manager.
+- `second_manager_id`: must be present; `null` or integer ≥ 1 — the level-2 Manager, `null` when one approval is enough.
+
+**Approval policy (demo).** Each supported currency has a threshold in the server configuration, today `10000.00` for EUR,
+USD and GBP. It is a demo policy, not a business rule, and the equal figures are not an exchange-rate equivalence. The
+selected quotation's amount is compared, as an exact decimal, with the threshold of its own currency: **equal or above needs
+two approvals, below needs one**. The server decides; the client never sends the number of levels. A currency without a valid
+threshold is a server error (500), never silently one level.
 
 Under the request row lock, in this order (first failure wins):
 
@@ -142,64 +184,95 @@ Under the request row lock, in this order (first failure wins):
 4. `selected_quotation_id` is not one of this request's quotations (another request's, or unknown) → 422 `VALIDATION_FAILED`, `errors.selected_quotation_id: ["The selected quotation does not belong to this request."]`.
 5. `assigned_manager_id` is not a user with the MANAGER role (unknown, Employee, Procurement) → 422 `VALIDATION_FAILED`, `errors.assigned_manager_id: ["The selected user is not a Manager."]`.
 
-On success, in the same transaction: the selection, the reason and the Manager are stored, status becomes PENDING_APPROVAL, and exactly one FORWARDED audit entry is written with its snapshot. `quotation_revision` is not changed. Afterwards quotation create/edit/delete are 409 `QUOTATIONS_LOCKED`.
+Then, all 422 `VALIDATION_FAILED` on `errors.second_manager_id`:
+
+6. Two approvals are needed and it is `null` → `"A second Manager is required: the amount is at or above EUR 10000.00."`
+7. One approval is needed and it is not `null` → `"This amount needs one approval; do not choose a second Manager."`
+8. It is not a user with the MANAGER role → `"The selected user is not a Manager."`
+9. It is the same user as `assigned_manager_id` → `"The second Manager must differ from the first."`
+
+On success, in the same transaction: the selection, the reason, the Managers, the number of levels and the applied threshold (also for one level) are stored, the current level is 1, status becomes PENDING_APPROVAL, and exactly one FORWARDED audit entry is written with its snapshot. The levels and the threshold are frozen: a later policy change affects only later forwards. `quotation_revision` is not changed. Afterwards quotation create/edit/delete are 409 `QUOTATIONS_LOCKED`.
 
 ### 2.4 Manager
 
 | Endpoint | State | Body | Success | Failures |
 |---|---|---|---|---|
-| `POST /api/requests/{id}/approve` | PENDING_APPROVAL → APPROVED | `{ comment?: string\|null }` — see §2.4.1 | 200 staff detail | 403, 404, 422 `VALIDATION_FAILED`, 409 `NOT_PENDING_APPROVAL` (SUBMITTED) / `ALREADY_DECIDED` (APPROVED, REJECTED) |
-| `POST /api/requests/{id}/reject` | PENDING_APPROVAL → REJECTED | `{ reason }` required, non-blank — see §2.4.1 | 200 staff detail | as approve + 422 `VALIDATION_FAILED` on a missing/blank reason |
+| `POST /api/requests/{id}/approve` | PENDING_APPROVAL → APPROVED, or level 1 → level 2 (status unchanged) | `{ expected_approval_level, comment?: string\|null }` — see §2.4.1 | 200 staff detail | 403, 404, 422 `VALIDATION_FAILED`, 409 `NOT_PENDING_APPROVAL` (SUBMITTED) / `ALREADY_DECIDED` (APPROVED, REJECTED) / `APPROVAL_LEVEL_CHANGED`, 403 `NOT_ASSIGNED_MANAGER` |
+| `POST /api/requests/{id}/reject` | PENDING_APPROVAL → REJECTED | `{ expected_approval_level, reason }`, reason non-blank — see §2.4.1 | 200 staff detail | as approve + 422 `VALIDATION_FAILED` on a missing/blank reason |
 
 #### 2.4.1 Decision rules
 
-One decision level: a single Manager approves or rejects. Only MANAGER may call these endpoints (403 `FORBIDDEN_ROLE`
-otherwise, before the request or the input is considered). A DRAFT, unknown or malformed id is 404.
+One or two approval levels, fixed at forwarding (§2.3.1). Each level has one Manager: `assigned_manager` at level 1,
+`approval.second_manager` at level 2. Only the Manager of the current level decides. Only MANAGER may call these endpoints
+(403 `FORBIDDEN_ROLE` otherwise, before the request or the input is considered). A DRAFT, unknown or malformed id is 404.
 
 Input (422 `VALIDATION_FAILED`, before the resource state is considered):
 
+- `expected_approval_level` (approve and reject): required integer, 1 or 2 — the level the Manager saw and is deciding.
 - Approve `comment`: optional, `null` or a string of at most 2000 characters, trimmed. Missing, empty or whitespace-only is stored as `null` (§8.4).
 - Reject `reason`: required string, at most 2000 characters, trimmed; empty or whitespace-only is refused.
 
-Under the request row lock:
+Under the request row lock, in this order (first failure wins):
 
 1. Status APPROVED or REJECTED → 409 `ALREADY_DECIDED` (`details.current_status` is the outcome). This covers a repeated
    decision, the opposite decision, and a competing Manager who lost the race.
 2. Status SUBMITTED → 409 `NOT_PENDING_APPROVAL`.
-3. The caller is not the request's current `assigned_manager` → 403 `NOT_ASSIGNED_MANAGER` (no `details`). This includes a
-   legacy request with no Manager (§2.5) and a Manager who was replaced while their screen was open. The client should
-   reload; retrying will not help.
+3. `expected_approval_level` ≠ the current level → 409 `APPROVAL_LEVEL_CHANGED`
+   (`details: { current_status, current_approval_level }`). This covers a first approval sent twice and a decision made on a
+   screen from before the first approval. It comes before the Manager check, so any Manager sees it.
+4. The caller is not the Manager of the current level → 403 `NOT_ASSIGNED_MANAGER` (no `details`). This includes the other
+   level's Manager, a legacy request with no Manager (§2.5) and a Manager who was replaced while their screen was open. The
+   client should reload; retrying will not help.
 
-On success, in the same transaction: status becomes APPROVED or REJECTED, and exactly one APPROVED or REJECTED audit entry
-is written (`from_status` PENDING_APPROVAL, actor the Manager, `note` the comment or reason). Nothing else changes: the
-selection, the recommendation reason, the quotations and `quotation_revision` stay as forwarded. `decision` in both
-role shapes is read from that entry. Any failure stores nothing.
+On success, in the same transaction:
+
+| Decision | Request | Audit entry (`from_status` PENDING_APPROVAL) |
+|---|---|---|
+| approve at level 1 of 2 | stays PENDING_APPROVAL, current level becomes 2 | LEVEL_1_APPROVED (`to_status` PENDING_APPROVAL), level 1 |
+| approve at the last level (1 of 1, 2 of 2) | APPROVED, final | APPROVED, at that level |
+| reject at any level | REJECTED, final | REJECTED, at that level |
+
+Exactly one entry is written, with the Manager as actor and the comment or reason as `note`. A first approval cannot be
+undone, and stays in the history if level 2 rejects. It is not a `decision`: that field stays `null` until the final one.
+The server never retries a refused decision, and a client must not resend one automatically after a 409: the Manager has to
+see the new level first. Nothing else changes: the selection, the recommendation reason, the quotations and
+`quotation_revision` stay as forwarded. `decision` in both role shapes is read from the APPROVED/REJECTED entry. Any failure
+stores nothing.
 
 ### 2.5 Manager assignment
 
-The request's `assigned_manager` is its **current** responsible Manager: set by `forward`, changed only by
-`POST …/assignment`. The FORWARDED entry's `forwarding_snapshot.assigned_manager` keeps who was chosen at forwarding and
-never changes; after a reassignment the two differ. Requests forwarded before v2 have no Manager (`null`). Nobody is
-assigned to them automatically, and they cannot be decided until Procurement assigns one here.
+Each approval level has one responsible Manager: `assigned_manager` for level 1 and, on a two-level request,
+`approval.second_manager` for level 2. Both are the **current** ones: set by `forward`, changed only by
+`POST …/assignment`, one level at a time. Once level 1 has approved, `assigned_manager` is the Manager who approved it and is
+frozen. The two always differ. The FORWARDED entry's `forwarding_snapshot` keeps who was chosen at forwarding and never
+changes; after a reassignment it differs from the request. Requests forwarded before v2 have no Manager (`null`). Nobody is
+assigned to them automatically, and they cannot be decided until Procurement assigns one here, at level 1.
 
 Only PROCUREMENT may call `assignment` (a Manager cannot hand a request on). Input (422 `VALIDATION_FAILED`):
 
-- `assigned_manager_id`: required integer ≥ 1.
-- `expected_assigned_manager_id`: must be present; `null` or integer ≥ 1 — the current Manager the caller last saw
-  (`null` for a request without one).
+- `level`: required integer, 1 or 2 — the approval level whose Manager changes.
+- `assigned_manager_id`: required integer ≥ 1 — the new Manager of that level.
+- `expected_assigned_manager_id`: must be present; `null` or integer ≥ 1 — that level's current Manager as the caller last
+  saw it (`null` for a request without one).
 - `reason`: required string, at most 2000 characters, trimmed; whitespace-only is refused. Staff-only.
 
 Under the request row lock, in this order:
 
 1. Status not PENDING_APPROVAL → 409 `NOT_PENDING_APPROVAL` (SUBMITTED: the Manager is chosen when forwarding) or `REQUEST_FINAL`.
-2. `expected_assigned_manager_id` ≠ the current Manager → 409 `ASSIGNMENT_CHANGED`.
-3. `assigned_manager_id` is not a MANAGER user, or is the current Manager → 422 `VALIDATION_FAILED` on `errors.assigned_manager_id`.
+2. `level` is 1 and the current level is 2 → 409 `APPROVAL_LEVEL_CHANGED` (`details` as in §2.4.1): level 1 has approved.
+3. `expected_assigned_manager_id` ≠ that level's current Manager → 409 `ASSIGNMENT_CHANGED`.
+4. `level` is 2 on a one-level request → 422 `VALIDATION_FAILED`, `errors.level: ["This request has one approval level."]`.
+5. `assigned_manager_id` is not a MANAGER user, is already that level's Manager, or is the other level's Manager
+   (`"This Manager already has the other approval level."`) → 422 `VALIDATION_FAILED` on `errors.assigned_manager_id`.
 
-On success, in the same transaction: the Manager is stored and one audit entry is written — MANAGER_ASSIGNED when there was
-no Manager, MANAGER_REASSIGNED otherwise (the server chooses). Status does not change. `assign_manager` is in
-`allowed_actions` for Procurement on every PENDING_APPROVAL request. A decision and an assignment take the same row lock,
-so whichever commits first wins: a later decision by the replaced Manager is 403 `NOT_ASSIGNED_MANAGER`; a later
-assignment on a decided request is 409 `REQUEST_FINAL`.
+On success, in the same transaction: the Manager is stored and one audit entry is written with that level — MANAGER_ASSIGNED
+when there was no Manager (only a legacy request, at level 1), MANAGER_REASSIGNED otherwise (the server chooses). Status and
+current level do not change. Level 2 may be reassigned while the request is at level 1 or at level 2.
+
+`allowed_actions` for Procurement on a PENDING_APPROVAL request: `assign_manager` while the current level is 1, then
+`assign_second_manager` when there are two levels. A decision and an assignment take the same row lock, so whichever commits
+first wins: a later decision by the replaced Manager is 403 `NOT_ASSIGNED_MANAGER`; a later assignment is 409
+`REQUEST_FINAL` on a decided request, and 409 `APPROVAL_LEVEL_CHANGED` for level 1 after a first approval.
 
 Staff history entries gain `assignment`: `null`, or for these two events
 `{ "previous_manager": {id,name}|null, "assigned_manager": {id,name}, "reason": "…" }`.
@@ -214,20 +287,20 @@ Read-only. Every figure covers all non-draft requests, for both roles; only `nee
 appear, not even as a count.
 
 - `status_counts`: always the four non-draft statuses, zero included. Each equals `meta.total` of `GET /api/requests?status=…`.
-- `unassigned_pending`: PENDING_APPROVAL requests without a Manager (legacy, §2.5).
+- `unassigned_pending`: PENDING_APPROVAL requests without a level-1 Manager (legacy, §2.5).
 - `monthly`: exactly 12 entries, oldest first, ending with the current month (UTC); months without events are zeros. Counts
   the SUBMITTED, APPROVED and REJECTED audit entries by `occurred_at`, so a request can count in one month as submitted and
-  in a later one as decided.
+  in a later one as decided. A LEVEL_1_APPROVED is not an approval and is not counted.
 - `approved_value`: the sum of the selected quotations of APPROVED requests, all time, one entry per currency, ordered by
   currency; `[]` when nothing is approved. Amounts are never converted or added across currencies.
-- `needs_action`: for Procurement every SUBMITTED request; for a Manager the PENDING_APPROVAL requests whose current
-  `assigned_manager` is the caller. `total` counts all of them; `items` holds at most 6, longest waiting first
-  (`waiting_since`, then `id`).
-  - `waiting_since`: when the request was submitted (Procurement) or forwarded (Manager). A reassignment does not reset it.
+- `needs_action`: for Procurement every SUBMITTED request; for a Manager the requests awaiting their decision now, exactly
+  those of `GET /api/requests?actionable_for=me` (§2.1.1). `total` counts all of them; `items` holds at most 6, longest
+  waiting first (`waiting_since`, then `id`).
+  - `waiting_since`: when the request was submitted (Procurement), forwarded (Manager at level 1) or approved at level 1
+    (Manager at level 2: the request began waiting for that level then, not when it was forwarded). A reassignment, at either
+    level, does not reset it.
   - `selected_amount`: the selected quotation's amount, `null` while none is selected (always on SUBMITTED).
-
-When the two-level approval workflow ships (§7), a Manager's `needs_action` must follow the Manager of the request's
-current level, not always `assigned_manager`.
+  - `approval_level`: 1 or 2, the level awaiting the Manager; `null` for Procurement.
 
 ## 3. Example JSON
 
@@ -261,7 +334,15 @@ current level, not always `assigned_manager`.
 }
 ```
 
-Absent by design (not null): `quotations`, `quotation_revision`, `forwarding`, any supplier/amount/reason, `owner`, actor names.
+Absent by design (not null): `quotations`, `quotation_revision`, `forwarding`, any supplier/amount/reason, `owner`, actor
+names, and (v2.2) `approval`, `approval_policy`, `approval_level` and anything else about levels, thresholds or Managers.
+
+On a two-level request the history also gains the first approval, with the same six keys. Until the final decision `status`
+stays PENDING_APPROVAL and `decision` stays `null`:
+
+```json
+{ "event": "LEVEL_1_APPROVED", "from_status": "PENDING_APPROVAL", "to_status": "PENDING_APPROVAL", "actor_role": "MANAGER", "occurred_at": "2026-10-01T10:00:00Z", "note": "Fine for this quarter" }
+```
 
 ### 3.2 Procurement views SUBMITTED request — full response
 
@@ -276,20 +357,23 @@ Absent by design (not null): `quotations`, `quotation_revision`, `forwarding`, a
     "currency": "EUR",
     "status": "SUBMITTED",
     "owner": { "id": 1, "name": "Employee E" },
+    "assigned_manager": null,
+    "approval": null,
+    "approval_policy": { "amount": "10000.00", "currency": "EUR" },
     "items": [
       { "id": 500, "description": "Laptop", "quantity": 2 },
       { "id": 501, "description": "Docking station", "quantity": 2 }
     ],
     "quotation_revision": 2,
     "quotations": [
-      { "id": 700, "supplier_id": 10, "supplier_name": "Supplier A", "total_amount": "3100.00", "currency": "EUR", "updated_at": "2026-09-30T10:01:00Z" },
-      { "id": 701, "supplier_id": 11, "supplier_name": "Supplier B", "total_amount": "2950.00", "currency": "EUR", "updated_at": "2026-09-30T10:07:30Z" }
+      { "id": 700, "supplier_id": 10, "supplier_name": "Supplier A", "total_amount": "3100.00", "currency": "EUR", "approval_levels_if_selected": 1, "updated_at": "2026-09-30T10:01:00Z" },
+      { "id": 701, "supplier_id": 11, "supplier_name": "Supplier B", "total_amount": "2950.00", "currency": "EUR", "approval_levels_if_selected": 1, "updated_at": "2026-09-30T10:07:30Z" }
     ],
     "forwarding": null,
     "decision": null,
     "history": [
-      { "event": "CREATED",   "from_status": null,    "to_status": "DRAFT",     "actor": { "id": 1, "name": "Employee E", "role": "EMPLOYEE" }, "occurred_at": "2026-09-28T08:00:00Z", "note": null, "forwarding_snapshot": null },
-      { "event": "SUBMITTED", "from_status": "DRAFT", "to_status": "SUBMITTED", "actor": { "id": 1, "name": "Employee E", "role": "EMPLOYEE" }, "occurred_at": "2026-09-28T08:20:11Z", "note": null, "forwarding_snapshot": null }
+      { "event": "CREATED",   "from_status": null,    "to_status": "DRAFT",     "actor": { "id": 1, "name": "Employee E", "role": "EMPLOYEE" }, "occurred_at": "2026-09-28T08:00:00Z", "note": null, "forwarding_snapshot": null, "assignment": null, "approval_level": null },
+      { "event": "SUBMITTED", "from_status": "DRAFT", "to_status": "SUBMITTED", "actor": { "id": 1, "name": "Employee E", "role": "EMPLOYEE" }, "occurred_at": "2026-09-28T08:20:11Z", "note": null, "forwarding_snapshot": null, "assignment": null, "approval_level": null }
     ],
     "allowed_actions": ["add_quotation", "update_quotation", "delete_quotation", "forward"],
     "created_at": "2026-09-28T08:00:00Z",
@@ -301,12 +385,16 @@ Absent by design (not null): `quotations`, `quotation_revision`, `forwarding`, a
 `forward` appears only while the request has at least one quotation; with none, `allowed_actions` is
 `["add_quotation", "update_quotation", "delete_quotation"]`. Managers get `[]` on a SUBMITTED request.
 
+`approval_policy` (the threshold forwarding would apply now) and each quotation's `approval_levels_if_selected` (1 or 2) are
+set only while the request is SUBMITTED, otherwise `null`. They let the form ask for a second Manager without comparing
+money in the browser; `forward` decides again under the lock.
+
 ### 3.3 Forwarding
 
 Request body:
 
 ```json
-{ "selected_quotation_id": 701, "recommendation_reason": "Lowest price, 5-day delivery", "expected_quotation_revision": 2, "assigned_manager_id": 3 }
+{ "selected_quotation_id": 701, "recommendation_reason": "Lowest price, 5-day delivery", "expected_quotation_revision": 2, "assigned_manager_id": 3, "second_manager_id": null }
 ```
 
 200 — **partial response** (only changed fields shown; the real body is the full staff detail from §3.2):
@@ -318,6 +406,8 @@ Request body:
     "status": "PENDING_APPROVAL",
     "quotation_revision": 2,
     "assigned_manager": { "id": 3, "name": "Manager M" },
+    "approval": { "levels": 1, "current_level": 1, "threshold": { "amount": "10000.00", "currency": "EUR" }, "second_manager": null },
+    "approval_policy": null,
     "forwarding": {
       "selected_quotation_id": 701,
       "recommendation_reason": "Lowest price, 5-day delivery",
@@ -339,11 +429,29 @@ The history gains this entry (shown alone; earlier entries unchanged):
   "forwarding_snapshot": {
     "selected_quotation_id": 701, "supplier_name": "Supplier B", "total_amount": "2950.00",
     "currency": "EUR", "recommendation_reason": "Lowest price, 5-day delivery", "quotation_revision": 2,
-    "assigned_manager": { "id": 3, "name": "Manager M" }
+    "assigned_manager": { "id": 3, "name": "Manager M" },
+    "approval_levels": 1, "approval_threshold": "10000.00", "second_manager": null
   },
-  "assignment": null
+  "assignment": null,
+  "approval_level": null
 }
 ```
+
+With a selected amount of `"10000.00"` or more and `"second_manager_id": 4`, the same call gives (**partial**):
+
+```json
+{
+  "data": {
+    "assigned_manager": { "id": 3, "name": "Manager M" },
+    "approval": { "levels": 2, "current_level": 1, "threshold": { "amount": "10000.00", "currency": "EUR" }, "second_manager": { "id": 4, "name": "Manager N" } },
+    "allowed_actions": ["assign_manager", "assign_second_manager"]
+  }
+}
+```
+
+`approval` is `null` before forwarding. `approval.threshold` is the one frozen at forwarding; `null` means the request was
+forwarded before v2.2 and stays one level whatever its amount. In the snapshot, `approval_levels`, `approval_threshold` and
+`second_manager` are all `null` on entries written before v2.2.
 
 `forwarded_by` and `forwarded_at` are the actor and time of the FORWARDED audit entry. The
 `forwarding_snapshot` is a copy taken at forwarding time: later supplier renames or quotation changes
@@ -363,6 +471,12 @@ do not alter it. Every other history entry has `"forwarding_snapshot": null`. Ne
 { "code": "ALREADY_FORWARDED", "message": "This request has already been forwarded.", "details": { "current_status": "PENDING_APPROVAL" } }
 ```
 
+422 two approvals needed, no second Manager:
+
+```json
+{ "code": "VALIDATION_FAILED", "message": "The given data was invalid.", "errors": { "second_manager_id": ["A second Manager is required: the amount is at or above EUR 10000.00."] } }
+```
+
 422 selected quotation not in the request:
 
 ```json
@@ -379,6 +493,7 @@ do not alter it. Every other history entry has `"forwarding_snapshot": null`. Ne
     "id": 100,
     "status": "PENDING_APPROVAL",
     "assigned_manager": { "id": 3, "name": "Manager M" },
+    "approval": { "levels": 1, "current_level": 1, "threshold": { "amount": "10000.00", "currency": "EUR" }, "second_manager": null },
     "forwarding": {
       "selected_quotation_id": 701,
       "recommendation_reason": "Lowest price, 5-day delivery",
@@ -391,17 +506,17 @@ do not alter it. Every other history entry has `"forwarding_snapshot": null`. Ne
 }
 ```
 
-`allowed_actions` is `["approve", "reject"]` only for Manager M (the assigned one); any other Manager gets the same body
+`allowed_actions` is `["approve", "reject"]` only for Manager M (the one of the current level); any other Manager gets the same body
 with `"allowed_actions": []`, and a decision from them is:
 
 ```json
 { "code": "NOT_ASSIGNED_MANAGER", "message": "Only the Manager assigned to this request can decide it." }
 ```
 
-`approve`/`reject` appear only for a Manager on a PENDING_APPROVAL request. Procurement gets `[]` there, and
-every role gets `[]` on APPROVED/REJECTED.
+`approve`/`reject` appear only for the current level's Manager on a PENDING_APPROVAL request. Procurement gets the
+assignment actions there (§2.5), and every role gets `[]` on APPROVED/REJECTED.
 
-`POST /api/requests/100/approve` `{ "comment": "OK for Q4" }` → 200 — **partial response**:
+`POST /api/requests/100/approve` `{ "expected_approval_level": 1, "comment": "OK for Q4" }` → 200 — **partial response**:
 
 ```json
 {
@@ -411,14 +526,15 @@ every role gets `[]` on APPROVED/REJECTED.
     "decision": {
       "outcome": "APPROVED", "note": "OK for Q4",
       "decided_by": { "id": 3, "name": "Manager M", "role": "MANAGER" },
-      "decided_at": "2026-10-02T09:14:03Z"
+      "decided_at": "2026-10-02T09:14:03Z",
+      "approval_level": 1
     },
     "allowed_actions": []
   }
 }
 ```
 
-`POST /api/requests/100/reject` `{ "reason": "Over budget this quarter" }` → 200 — **partial response**:
+`POST /api/requests/100/reject` `{ "expected_approval_level": 1, "reason": "Over budget this quarter" }` → 200 — **partial response**:
 
 ```json
 {
@@ -428,7 +544,8 @@ every role gets `[]` on APPROVED/REJECTED.
     "decision": {
       "outcome": "REJECTED", "note": "Over budget this quarter",
       "decided_by": { "id": 3, "name": "Manager M", "role": "MANAGER" },
-      "decided_at": "2026-10-02T09:14:03Z"
+      "decided_at": "2026-10-02T09:14:03Z",
+      "approval_level": 1
     },
     "allowed_actions": []
   }
@@ -441,17 +558,54 @@ The history gains one entry (staff shape shown; the Employee sees it as `{ event
 {
   "event": "REJECTED", "from_status": "PENDING_APPROVAL", "to_status": "REJECTED",
   "actor": { "id": 3, "name": "Manager M", "role": "MANAGER" },
-  "occurred_at": "2026-10-02T09:14:03Z", "note": "Over budget this quarter", "forwarding_snapshot": null
+  "occurred_at": "2026-10-02T09:14:03Z", "note": "Over budget this quarter",
+  "forwarding_snapshot": null, "assignment": null, "approval_level": 1
 }
 ```
 
-The comment/reason is **employee-visible** (`decision.note` and the history `note`). The Employee's `decision` is
+`approval_level` is 1 or 2 on decision (LEVEL_1_APPROVED, APPROVED, REJECTED) and assignment entries, and `null` on every
+other entry. Entries written before levels existed belong to level 1 and are returned as 1.
+
+On a two-level request, Manager M's approval at level 1 is **not** final. 200 — **partial response**:
+
+```json
+{
+  "data": {
+    "id": 100,
+    "status": "PENDING_APPROVAL",
+    "assigned_manager": { "id": 3, "name": "Manager M" },
+    "approval": { "levels": 2, "current_level": 2, "threshold": { "amount": "10000.00", "currency": "EUR" }, "second_manager": { "id": 4, "name": "Manager N" } },
+    "decision": null,
+    "allowed_actions": []
+  }
+}
+```
+
+The history gains the first approval; Manager N is now offered `["approve", "reject"]` and decides with
+`"expected_approval_level": 2`:
+
+```json
+{
+  "event": "LEVEL_1_APPROVED", "from_status": "PENDING_APPROVAL", "to_status": "PENDING_APPROVAL",
+  "actor": { "id": 3, "name": "Manager M", "role": "MANAGER" },
+  "occurred_at": "2026-10-01T10:00:00Z", "note": "Fine for this quarter",
+  "forwarding_snapshot": null, "assignment": null, "approval_level": 1
+}
+```
+
+The comment/reason is **employee-visible** (`decision.note` and the history `note`), the first approval's comment included. The Employee's `decision` is
 `{ outcome, note, decided_at }`, without `decided_by`.
 
 409 lost race, repeated or opposite decision:
 
 ```json
 { "code": "ALREADY_DECIDED", "message": "This request has already been decided by another user. Reload to see the outcome.", "details": { "current_status": "APPROVED" } }
+```
+
+409 stale approval level (e.g. the first approval sent twice):
+
+```json
+{ "code": "APPROVAL_LEVEL_CHANGED", "message": "This request has moved to another approval level; review it before continuing.", "details": { "current_status": "PENDING_APPROVAL", "current_approval_level": 2 } }
 ```
 
 409 not yet forwarded:
@@ -493,7 +647,8 @@ The comment/reason is **employee-visible** (`decision.note` and the history `not
           "owner": { "id": 1, "name": "Employee E" },
           "currency": "EUR",
           "selected_amount": "2950.00",
-          "waiting_since": "2026-12-02T13:05:40Z"
+          "waiting_since": "2026-12-02T13:05:40Z",
+          "approval_level": 1
         }
       ]
     }
@@ -509,14 +664,14 @@ Error envelope (never wrapped in `data`):
 { "code": "STABLE_CODE", "message": "Safe human-readable text", "errors": { "field": ["…"] }, "details": { "current_status": "…" } }
 ```
 
-`errors` only on 422; `details` only on 409. Clients branch on `code`.
+`errors` only on 422; `details` only on 409 (`APPROVAL_LEVEL_CHANGED` adds `current_approval_level`). Clients branch on `code`.
 
 | Status | Meaning | Codes |
 |---|---|---|
 | 401 | No valid session | `UNAUTHENTICATED` |
-| 403 | Role may never perform this action; login from a non-stateful origin; or a Manager deciding a request not assigned to them | `FORBIDDEN_ROLE`, `STATEFUL_ORIGIN_REQUIRED`, `NOT_ASSIGNED_MANAGER` |
+| 403 | Role may never perform this action; login from a non-stateful origin; or a Manager deciding a request whose current approval level is not theirs | `FORBIDDEN_ROLE`, `STATEFUL_ORIGIN_REQUIRED`, `NOT_ASSIGNED_MANAGER` |
 | 404 | Does not exist **or** not visible (indistinguishable) | `NOT_FOUND` |
-| 409 | Valid input, but current state/revision forbids it; reload | `REQUEST_NOT_DRAFT`, `QUOTATIONS_LOCKED`, `ALREADY_FORWARDED`, `QUOTATIONS_CHANGED`, `NOT_PENDING_APPROVAL`, `ALREADY_DECIDED`, `REQUEST_FINAL`, `ASSIGNMENT_CHANGED` |
+| 409 | Valid input, but current state/level/revision/assignment forbids it; reload, never resend automatically | `REQUEST_NOT_DRAFT`, `QUOTATIONS_LOCKED`, `ALREADY_FORWARDED`, `QUOTATIONS_CHANGED`, `NOT_PENDING_APPROVAL`, `ALREADY_DECIDED`, `REQUEST_FINAL`, `ASSIGNMENT_CHANGED`, `APPROVAL_LEVEL_CHANGED` |
 | 419 | CSRF token missing/expired (Laravel default) | `CSRF_TOKEN_MISMATCH` |
 | 422 | Fixable input problem | `VALIDATION_FAILED`, `SUBMISSION_INCOMPLETE`, `CURRENCY_MISMATCH`, `NO_QUOTATIONS` |
 | 429 | Login throttled | `TOO_MANY_ATTEMPTS` |
@@ -537,15 +692,23 @@ Refused attempts are never business-audited (AC5.3).
 State is checked only under the row lock, never in a policy, to avoid time-of-check/time-of-use races.
 Employee resources are explicit allow-lists; employee queries never load quotation data, and select only
 employee-safe columns of `purchase_requests` and `audit_entries` (never `selected_quotation_id`,
-`recommendation_reason`, `assigned_manager_id` or the audit snapshot, reason and Manager columns). Both Manager
+`recommendation_reason`, `assigned_manager_id`, the approval-level columns or the audit snapshot, reason, Manager and level
+columns). Both Manager
 assignment events reach the Employee as one generic `MANAGER_ASSIGNMENT_CHANGED` history entry (`actor_role`, time,
-`note: null`), never with Manager names, ids or the reason. Next.js never filters fields.
+`note: null`), never with Manager names, ids, the level or the reason. Next.js never filters fields.
+
+The Employee sees the first approval of a two-level request as a LEVEL_1_APPROVED history entry with its comment (v2.2), but
+never a level number, the number of levels, the threshold or the policy. Accepted consequence: the event exists only on
+two-level requests, so an Employee who knows the policy can infer from it that the selected amount is at or above the
+threshold (and from an approval without it, that the amount is below).
+
 Authenticated responses are `Cache-Control: no-store, private`.
 
 ### 5.1 UI requirements: the decision note is employee-visible
 
-The approval `comment` and the rejection `reason` are stored as the decision's audit `note` and returned **verbatim** to
-the request's Employee, as `decision.note` and as `history[].note` on the APPROVED/REJECTED entry. This is intended:
+The approval `comment` (at either level) and the rejection `reason` are stored as the decision's audit `note` and returned
+**verbatim** to the request's Employee, as `history[].note` on the LEVEL_1_APPROVED/APPROVED/REJECTED entry and, for the
+final decision, as `decision.note`. This is intended:
 the Employee must be able to read why the request was approved or rejected. The API does not filter, redact or
 classify the text, and will not (§8.13). The future frontend must therefore:
 
@@ -567,8 +730,8 @@ calls the API, session store/lifetime, user provisioning (seeded only in MVP).
 
 ## 7. State-changing endpoints → acceptance criteria → audit
 
-**Business audit events: the five workflow steps CREATED, SUBMITTED, FORWARDED, APPROVED, REJECTED, and (v2) the
-Manager assignment changes MANAGER_ASSIGNED and MANAGER_REASSIGNED.**
+**Business audit events: the five workflow steps CREATED, SUBMITTED, FORWARDED, APPROVED, REJECTED, (v2) the Manager
+assignment changes MANAGER_ASSIGNED and MANAGER_REASSIGNED, and (v2.2) the first of two approvals, LEVEL_1_APPROVED.**
 Draft edits, supplier changes, quotation create/edit/delete, login/logout and refused attempts create none.
 
 | Endpoint | Transition | AC | Audit |
@@ -579,23 +742,26 @@ Draft edits, supplier changes, quotation create/edit/delete, login/logout and re
 | supplier create/edit | — | matrix | none |
 | quotation create/edit/delete | — | AC2.0a–c, AC2.3 | none (revision +1) |
 | `POST …/forward` | SUBMITTED → PENDING_APPROVAL | AC2.1–2.3 | FORWARDED |
-| `POST …/approve` | → APPROVED | AC3.1, AC3.2 | APPROVED |
-| `POST …/reject` | → REJECTED | AC4.1, AC4.2 | REJECTED |
+| `POST …/approve` at the last level | → APPROVED | AC3.1, AC3.2 | APPROVED |
+| `POST …/approve` at level 1 of 2 | PENDING_APPROVAL (unchanged), level 1 → 2 | v2.2 | LEVEL_1_APPROVED |
+| `POST …/reject` at any level | → REJECTED | AC4.1, AC4.2 | REJECTED |
 | `POST …/assignment` | PENDING_APPROVAL (unchanged) | v2 | MANAGER_ASSIGNED (no previous Manager) / MANAGER_REASSIGNED |
 | login/logout | — | N7 | none |
 
 Each audit entry is written in the same transaction as its state change (AC5.2).
-Primary guard: the row lock plus state check inside the transaction (one transition per state).
+Primary guard: the row lock plus the state and level checks inside the transaction (one transition per state and level).
+No action retries: a conflict, lock timeout or deadlock fails the call and stores nothing.
 Database backstop: `step` is a stored generated column derived from `event`
 (CREATED=0, SUBMITTED=1, FORWARDED=2, APPROVED=3, REJECTED=3) with `UNIQUE(purchase_request_id, step)`.
-So no event repeats for a request, and a request cannot hold both APPROVED and REJECTED.
+So no workflow step repeats for a request, and a request cannot hold both APPROVED and REJECTED.
 The backstop does **not** enforce event order, `from_status`/`to_status` consistency, or agreement with
 `purchase_requests.status`; those rely on the row lock and the actions.
 
 Forwarding backstops (MySQL):
 
 - The FORWARDED entry, and only it, carries the staff-only snapshot (`restricted_details`: selected quotation id,
-  supplier name, amount, currency, recommendation reason, quotation revision) — a CHECK requires it there and forbids it elsewhere.
+  supplier name, amount, currency, recommendation reason, quotation revision, and since v2.2 both Managers, the number of levels
+  and the applied threshold) — a CHECK requires it there and forbids it elsewhere.
 - `purchase_requests(selected_quotation_id, id)` references `quotations(id, purchase_request_id)`, so the selection is
   always one of the request's own quotations, and a selected quotation cannot be deleted or moved.
 - A CHECK ties the columns to the status: DRAFT/SUBMITTED have no selection and no reason; PENDING_APPROVAL/APPROVED/REJECTED
@@ -623,10 +789,10 @@ Manager assignment backstops (MySQL, v2):
   PENDING_APPROVAL, `actor_role` PROCUREMENT, `note` NULL (the note is Employee-visible) and `restricted_details.reason`
   a non-blank JSON string. `restricted_details` is required on FORWARDED and the two assignment events, forbidden elsewhere.
 - At most one MANAGER_ASSIGNED per request: a generated `first_assignment` column with `UNIQUE(purchase_request_id, first_assignment)`.
-- Not enforced by the database: that an assigned user has the MANAGER role, or that the decider is the assigned Manager
-  (other tables). Both are checked by the actions under the request row lock.
+- Not enforced by the database: that an assigned user has the MANAGER role, or that the decider is the current level's
+  Manager (other tables). Both are checked by the actions under the request row lock.
 
-Approval-level backstops (MySQL, schema only; the API does not use or return them yet):
+Approval-level backstops (MySQL; the schema shipped before the workflow, which uses it since v2.2):
 
 - `purchase_requests` gains `approval_levels` (1|2), `current_approval_level`, `approval_threshold` (DECIMAL(12,2), in the
   request's own currency) and `second_manager_id` (FK `users`, restrict). A CHECK requires: all four NULL on DRAFT/SUBMITTED;
@@ -634,17 +800,18 @@ Approval-level backstops (MySQL, schema only; the API does not use or return the
   no second Manager; two levels mean current level 1 or 2, a threshold, a level-1 and a level-2 Manager who differ; a threshold,
   when set, is positive; APPROVED only at the last level.
 - `approval_threshold` NULL means no threshold policy applied: the request was forwarded under the one-level rule and stays one
-  level (grandfathered). Every request forwarded before the threshold policy exists, including all requests at this schema
-  change (backfilled to one level, level 1), is such a request.
-- Audit event LEVEL_1_APPROVED (not yet written): PENDING_APPROVAL → PENDING_APPROVAL by a MANAGER, `approval_level` 1, step
+  level (grandfathered). Every request forwarded before v2.2, including all requests at the schema change (backfilled to
+  one level, level 1), is such a request. Since v2.2 `forward` always stores the applied threshold, also for one level.
+- Audit event LEVEL_1_APPROVED: PENDING_APPROVAL → PENDING_APPROVAL by a MANAGER, `approval_level` 1, step
   NULL, no restricted details or Managers. `audit_entries.approval_level` (1|2) is allowed only on LEVEL_1_APPROVED, APPROVED,
-  REJECTED and the assignment events (MANAGER_ASSIGNED only at level 1). Decisions and assignments are written with level 1;
-  entries written before this change keep NULL, which means level 1 (audit entries are never rewritten).
+  REJECTED and the assignment events (MANAGER_ASSIGNED only at level 1). Decisions and assignments are written with their
+  level; entries written before the schema change keep NULL, which means level 1 (audit entries are never rewritten).
 - At most one decision per level: a generated `decision_level` (the level of a LEVEL_1_APPROVED/APPROVED/REJECTED entry,
   NULL counting as 1) with `UNIQUE(purchase_request_id, decision_level)`. The single final decision is still
   `UNIQUE(purchase_request_id, step)`.
 - Not enforced by the database: that `approval_levels` matches the selected amount and threshold, that a level-2 decision follows
-  a LEVEL_1_APPROVED, and that the decider is that level's Manager (other tables or rows).
+  a LEVEL_1_APPROVED, that the decider is that level's Manager, and that the level-1 Manager stays unchanged after approving
+  (other tables or rows, or a previous value). The actions check all of these under the request row lock.
 
 ## 8. Open ambiguities
 
@@ -661,7 +828,7 @@ Approval-level backstops (MySQL, schema only; the API does not use or return the
 11. Resolved: `forward` is advertised only with at least one quotation. `update_quotation`/`delete_quotation` are still advertised on a SUBMITTED request with none (unchanged; open for review).
 12. Resolved: forwarding does not change `quotation_revision`; the snapshot records the revision that was forwarded.
 13. Decided: the decision note stays employee-visible (approval comment and rejection reason alike). Managers must not put staff-only detail (supplier, amount, recommendation) in it. There is no server-side text filter: a filter cannot reliably recognise such detail and would block legitimate reasons. The safeguard is the UI warning required by §5.1.
-14. One decision level only: no delegation, no second approver, no reopening a decided request. (v2: one responsible
-    Manager per request; only Procurement may change it, with an audited reason.)
-15. Not in v2: Manager availability/active flag, approval limits, notifications, hiding unassigned requests from other
-    Managers, and making `assigned_manager_id` NOT NULL for PENDING_APPROVAL once no legacy request remains.
+14. Decided for v2.2: one or two approval levels by amount, one responsible Manager per level, changed only by Procurement with
+    an audited reason. No more than two levels, no delegation, no undo of a first approval, no reopening of a decided request.
+15. Not in v2.2: a real (non-demo) approval policy and a UI to change it, Manager availability/active flag, notifications,
+    hiding unassigned requests from other Managers, and making `assigned_manager_id` NOT NULL for PENDING_APPROVAL once no legacy request remains.
