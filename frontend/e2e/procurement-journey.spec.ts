@@ -111,6 +111,7 @@ test('Employee submits, Procurement adds quotations and forwards, the request is
 
   // 8. The Employee sees the new status and the event, but no Procurement data.
   await page.getByRole('button', { name: 'Log out' }).click();
+  await expect(page).toHaveURL(/\/login$/);
   await page.goto(`/requests/${id}`);
   await logIn(page, accounts.employee);
   await expect(page.locator('.badge')).toHaveText('Pending approval');
