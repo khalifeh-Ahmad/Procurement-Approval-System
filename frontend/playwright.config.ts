@@ -1,8 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// Browser tests against the real Laravel API. Both servers are started here on their own ports,
-// and the API runs with --env=testing, so it uses the isolated `procurement_test` database
-// (backend/README.md, Testing) — never the development database. Existing servers are never reused.
+// Browser tests against the real Laravel API. Both servers are started here on their own ports, and
+// the API uses the isolated `procurement_test` database — never the development database: e2e:serve
+// refuses any other database or account before it writes, and fixes the one it checked for the server's
+// whole life (backend/README.md, Testing). Existing servers are never reused.
 const FRONTEND_PORT = Number(process.env.E2E_FRONTEND_PORT ?? 3101);
 const API_PORT = Number(process.env.E2E_API_PORT ?? 8101);
 
@@ -13,6 +14,9 @@ export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
   workers: 1,
+  // Before the first test and after the last, the running API must report the test database itself.
+  globalSetup: './e2e/support/database.ts',
+  globalTeardown: './e2e/support/database.ts',
   retries: process.env.CI ? 1 : 0,
   forbidOnly: Boolean(process.env.CI),
   reporter: process.env.CI ? 'github' : 'list',
@@ -23,8 +27,9 @@ export default defineConfig({
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
     {
-      // Non-destructive: applies pending migrations and (re)seeds the dev accounts in procurement_test.
-      command: `php artisan migrate --env=testing --force && php artisan db:seed --env=testing --force && php artisan serve --env=testing --host=localhost --port=${API_PORT}`,
+      // Checks the database, then applies pending migrations, (re)seeds the dev accounts and serves
+      // (backend/routes/console.php). Do not run migrate or db:seed here directly: they check nothing.
+      command: `php artisan e2e:serve --env=testing --port=${API_PORT}`,
       cwd: '../backend',
       url: `${API_URL}/up`,
       reuseExistingServer: false,

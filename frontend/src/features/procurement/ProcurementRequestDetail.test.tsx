@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { StaffRequestDetail } from '@/lib/api/types';
-import { quotation, staffRequest, supplier } from '@/test/fixtures';
+import { quotation, staffRequest, supplier, twoLevelRequest } from '@/test/fixtures';
 import { navigationMock, resetNavigation } from '@/test/navigation';
 import { ProcurementRequestDetail } from './ProcurementRequestDetail';
 
@@ -33,6 +33,8 @@ function forwardedFrom(request: StaffRequestDetail): StaffRequestDetail {
     status: 'PENDING_APPROVAL',
     allowed_actions: [],
     assigned_manager: { id: 3, name: 'Dev Manager' },
+    approval: { levels: 1, current_level: 1, threshold: { amount: '10000.00', currency: 'EUR' }, second_manager: null },
+    approval_policy: null,
     forwarding: {
       selected_quotation_id: 701,
       recommendation_reason: 'Lowest price, 5-day delivery',
@@ -48,6 +50,7 @@ function forwardedFrom(request: StaffRequestDetail): StaffRequestDetail {
         actor: { id: 2, name: 'Dev Procurement', role: 'PROCUREMENT' },
         occurred_at: '2026-09-30T13:05:40Z',
         note: null,
+        approval_level: null,
         forwarding_snapshot: {
           selected_quotation_id: 701,
           supplier_name: 'Supplier B',
@@ -56,6 +59,9 @@ function forwardedFrom(request: StaffRequestDetail): StaffRequestDetail {
           recommendation_reason: 'Lowest price, 5-day delivery',
           quotation_revision: request.quotation_revision,
           assigned_manager: { id: 3, name: 'Dev Manager' },
+          approval_levels: 1,
+          approval_threshold: '10000.00',
+          second_manager: null,
         },
         assignment: null,
       },
@@ -79,6 +85,8 @@ describe('ProcurementRequestDetail', () => {
       { id: 4, name: 'Dev Manager Two' },
     ]);
     vi.mocked(api.assignManager).mockReset();
+    vi.mocked(api.listManagers).mockClear();
+    vi.mocked(api.forward).mockReset();
   });
 
   it('shows the submitted request with staff details, quotations as decimal strings and the revision', async () => {
@@ -206,6 +214,7 @@ describe('ProcurementRequestDetail', () => {
       recommendation_reason: 'Lowest price, 5-day delivery',
       expected_quotation_revision: 2,
       assigned_manager_id: 3,
+      second_manager_id: null,
     });
 
     const summary = await screen.findByRole('region', { name: 'Forwarded to the Manager' });
@@ -266,6 +275,7 @@ describe('ProcurementRequestDetail', () => {
       recommendation_reason: '',
       expected_quotation_revision: 2,
       assigned_manager_id: null,
+      second_manager_id: null,
     });
     expect(await within(forwardForm()).findByLabelText('Manager who decides')).toHaveAccessibleDescription(
       'The assigned manager id field is required.',
@@ -276,6 +286,107 @@ describe('ProcurementRequestDetail', () => {
     expect(within(forwardForm()).getByRole('group', { name: 'Recommended quotation' })).toHaveAccessibleDescription(
       'The selected quotation id field is required.',
     );
+  });
+
+  describe('forwarding with two approvals', () => {
+    const supplierC = quotation({ id: 702, supplier_id: 12, supplier_name: 'Supplier C', total_amount: '10000.00', approval_levels_if_selected: 2 });
+    const mixed = staffRequest({ quotation_revision: 3, quotations: [supplierB, supplierC] });
+    const first = () => within(forwardForm()).getByLabelText('First Manager');
+    const second = () => within(forwardForm()).getByLabelText('Second Manager (final approval)');
+    const options = (select: HTMLElement) => within(select).getAllByRole('option').map((option) => option.textContent);
+    const submit = () => userEvent.click(within(forwardForm()).getByRole('button', { name: 'Forward to Manager' }));
+
+    async function chooseTwoLevels() {
+      vi.mocked(api.getStaffRequest).mockResolvedValueOnce(mixed);
+      vi.mocked(api.listManagers).mockResolvedValue([
+        { id: 3, name: 'Dev Manager' },
+        { id: 4, name: 'Dev Manager Two' },
+        { id: 5, name: 'Third Manager' },
+      ]);
+      render(<ProcurementRequestDetail id={42} />);
+      await userEvent.click(await screen.findByRole('radio', { name: /Supplier C/ }));
+      await within(first()).findByRole('option', { name: 'Third Manager' });
+    }
+
+    it('asks for two different Managers, naming the demo policy, and sends both', async () => {
+      await chooseTwoLevels();
+      expect(forwardForm()).toHaveTextContent('Needs two approvals: 10000.00 EUR or more (demo policy).');
+      expect(api.listManagers).toHaveBeenCalledTimes(1); // one list for both
+
+      await userEvent.selectOptions(first(), 'Dev Manager');
+      expect(options(second())).toEqual(['Choose a Manager', 'Dev Manager Two', 'Third Manager']);
+      await userEvent.selectOptions(second(), 'Dev Manager Two');
+      expect(options(first())).toEqual(['Choose a Manager', 'Dev Manager', 'Third Manager']);
+
+      vi.mocked(api.forward).mockResolvedValue(twoLevelRequest(1, { allowed_actions: ['assign_manager', 'assign_second_manager'] }));
+      await userEvent.type(within(forwardForm()).getByLabelText('Recommendation reason'), 'Only one in stock');
+      await submit();
+
+      expect(api.forward).toHaveBeenCalledWith(42, {
+        selected_quotation_id: 702,
+        recommendation_reason: 'Only one in stock',
+        expected_quotation_revision: 3,
+        assigned_manager_id: 3,
+        second_manager_id: 4,
+      });
+      const summary = await screen.findByRole('region', { name: 'Forwarded to the Manager' });
+      expect(summary).toHaveTextContent('Two, for 10000.00 EUR or more (demo policy)');
+      expect(summary).toHaveTextContent(/Level 1\s*Waiting for Dev Manager\s*Level 2\s*Next: Dev Manager Two/);
+    });
+
+    it('drops the second Manager when switching to a quotation that needs one approval', async () => {
+      await chooseTwoLevels();
+      await userEvent.selectOptions(first(), 'Dev Manager');
+      await userEvent.selectOptions(second(), 'Dev Manager Two');
+
+      await userEvent.click(screen.getByRole('radio', { name: /Supplier B/ }));
+      expect(forwardForm()).not.toHaveTextContent('Needs two approvals');
+      expect(within(forwardForm()).queryByLabelText(/Second Manager/)).not.toBeInTheDocument();
+      expect(within(forwardForm()).getByLabelText('Manager who decides')).toHaveDisplayValue('Dev Manager');
+
+      vi.mocked(api.forward).mockResolvedValue(forwardedFrom(mixed));
+      await userEvent.click(screen.getByRole('radio', { name: /Supplier C/ }));
+      expect(second()).toHaveValue(''); // not remembered
+      await userEvent.click(screen.getByRole('radio', { name: /Supplier B/ }));
+      await submit();
+      expect(api.forward).toHaveBeenCalledWith(42, expect.objectContaining({ selected_quotation_id: 701, second_manager_id: null }));
+    });
+
+    it('sends a missing second Manager as null and shows the API’s message next to the field', async () => {
+      await chooseTwoLevels();
+      await userEvent.selectOptions(first(), 'Dev Manager');
+      const message = 'A second Manager is required: the amount is at or above EUR 10000.00.';
+      vi.mocked(api.forward).mockRejectedValue(
+        new ApiError(422, 'VALIDATION_FAILED', 'The given data was invalid.', { second_manager_id: [message] }),
+      );
+      await submit();
+
+      expect(api.forward).toHaveBeenCalledWith(42, expect.objectContaining({ assigned_manager_id: 3, second_manager_id: null }));
+      await waitFor(() => expect(second()).toHaveAccessibleDescription(message));
+    });
+
+    it('after a 409 asks for a quotation again and never resends; the two Managers stay different', async () => {
+      await chooseTwoLevels();
+      await userEvent.selectOptions(first(), 'Dev Manager');
+      await userEvent.selectOptions(second(), 'Dev Manager Two');
+      vi.mocked(api.getStaffRequest).mockResolvedValue({ ...mixed, quotation_revision: 4 });
+      vi.mocked(api.forward).mockRejectedValue(
+        new ApiError(409, 'QUOTATIONS_CHANGED', 'Quotations changed; review and retry.', {}, { current_status: 'SUBMITTED' }),
+      );
+      await submit();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Quotations changed; review and retry.');
+      await waitFor(() => expect(revision()).toHaveTextContent('Quotation revision 4'));
+      expect(screen.getByRole('radio', { name: /Supplier C/ })).not.toBeChecked();
+      expect(within(forwardForm()).queryByLabelText(/Second Manager/)).not.toBeInTheDocument();
+
+      // Chosen while the second choice is hidden: it may not come back as the same Manager.
+      await userEvent.selectOptions(within(forwardForm()).getByLabelText('Manager who decides'), 'Dev Manager Two');
+      await userEvent.click(screen.getByRole('radio', { name: /Supplier C/ }));
+      expect(second()).toHaveValue('');
+      expect(options(second())).toEqual(['Choose a Manager', 'Dev Manager', 'Third Manager']);
+      expect(api.forward).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('when quotations are locked by a forward elsewhere, shows the conflict and the forwarded request', async () => {
@@ -317,6 +428,7 @@ describe('ProcurementRequestDetail', () => {
             actor: { id: 2, name: 'Dev Procurement', role: 'PROCUREMENT' },
             occurred_at: '2026-10-01T08:00:00Z',
             note: null,
+            approval_level: 1,
             forwarding_snapshot: null,
             assignment: {
               previous_manager: { id: 3, name: 'Dev Manager' },
@@ -346,6 +458,7 @@ describe('ProcurementRequestDetail', () => {
       await userEvent.click(within(form).getByRole('button', { name: 'Change Manager' }));
 
       expect(api.assignManager).toHaveBeenCalledWith(42, {
+        level: 1,
         assigned_manager_id: 4,
         expected_assigned_manager_id: 3,
         reason: 'On leave until 3 Dec',
@@ -378,6 +491,7 @@ describe('ProcurementRequestDetail', () => {
       await userEvent.click(within(form).getByRole('button', { name: 'Assign Manager' }));
 
       expect(api.assignManager).toHaveBeenCalledWith(42, {
+        level: 1,
         assigned_manager_id: 4,
         expected_assigned_manager_id: null,
         reason: 'Legacy request',
@@ -427,12 +541,118 @@ describe('ProcurementRequestDetail', () => {
       expect(api.getStaffRequest).toHaveBeenCalledTimes(1);
     });
 
+    describe('with two approval levels', () => {
+      const level = (n: 1 | 2) => screen.getByRole('group', { name: `Level ${n}` });
+      const third = { id: 5, name: 'Third Manager' };
+      const atLevel1 = (overrides: Partial<StaffRequestDetail> = {}) =>
+        twoLevelRequest(1, { allowed_actions: ['assign_manager', 'assign_second_manager'], ...overrides });
+      const atLevel2 = (overrides: Partial<StaffRequestDetail> = {}) =>
+        twoLevelRequest(2, { allowed_actions: ['assign_second_manager'], ...overrides });
+      const withSecond = (request: StaffRequestDetail, second_manager: { id: number; name: string }) => ({
+        ...request,
+        approval: { ...request.approval!, second_manager },
+      });
+
+      beforeEach(() => {
+        vi.mocked(api.listManagers).mockResolvedValue([{ id: 3, name: 'Dev Manager' }, { id: 4, name: 'Dev Manager Two' }, third]);
+      });
+
+      async function changeTo(n: 1 | 2, name: string, reason: string) {
+        await userEvent.click(within(level(n)).getByRole('button', { name: `Change level ${n} Manager` }));
+        const form = within(level(n)).getByRole('form', { name: `Change the level ${n} Manager` });
+        await within(form).findByRole('option', { name });
+        // Neither level's Manager is offered.
+        expect(within(form).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose a Manager', 'Third Manager']);
+        await userEvent.selectOptions(within(form).getByLabelText('New Manager'), name);
+        await userEvent.type(within(form).getByLabelText('Reason'), reason);
+        await userEvent.click(within(form).getByRole('button', { name: `Change level ${n} Manager` }));
+      }
+
+      it('changes the level-1 Manager while level 1 is waiting', async () => {
+        vi.mocked(api.getStaffRequest).mockResolvedValue(atLevel1());
+        vi.mocked(api.assignManager).mockResolvedValue(atLevel1({ assigned_manager: third }));
+        render(<ProcurementRequestDetail id={42} />);
+
+        const panel = await screen.findByRole('region', { name: 'Responsible Managers' });
+        expect(within(panel).getByRole('group', { name: 'Level 1' })).toHaveTextContent('Waiting for Dev Manager');
+        expect(within(panel).getByRole('group', { name: 'Level 2' })).toHaveTextContent('Next: Dev Manager Two');
+        await changeTo(1, 'Third Manager', 'On leave');
+
+        expect(api.assignManager).toHaveBeenCalledWith(42, {
+          level: 1,
+          assigned_manager_id: 5,
+          expected_assigned_manager_id: 3,
+          reason: 'On leave',
+        });
+        await waitFor(() => expect(level(1)).toHaveTextContent('Waiting for Third Manager'));
+        expect(screen.queryByRole('form')).not.toBeInTheDocument();
+      });
+
+      it('changes the level-2 Manager; level 1 is read-only once it has approved', async () => {
+        vi.mocked(api.getStaffRequest).mockResolvedValue(atLevel2());
+        vi.mocked(api.assignManager).mockResolvedValue(withSecond(atLevel2(), third));
+        render(<ProcurementRequestDetail id={42} />);
+
+        await screen.findByRole('region', { name: 'Responsible Managers' });
+        expect(level(1)).toHaveTextContent(/^Level 1\s*Approved by Dev Manager$/);
+        expect(within(level(1)).queryByRole('button')).not.toBeInTheDocument();
+        await changeTo(2, 'Third Manager', 'On leave');
+
+        expect(api.assignManager).toHaveBeenCalledWith(42, {
+          level: 2,
+          assigned_manager_id: 5,
+          expected_assigned_manager_id: 4,
+          reason: 'On leave',
+        });
+        await waitFor(() => expect(level(2)).toHaveTextContent('Waiting for Third Manager'));
+      });
+
+      it('an open form for one level drops a choice that was just given the other level, and keeps its reason', async () => {
+        vi.mocked(api.getStaffRequest).mockResolvedValue(atLevel1());
+        vi.mocked(api.assignManager).mockResolvedValue(withSecond(atLevel1(), third));
+        render(<ProcurementRequestDetail id={42} />);
+
+        await screen.findByRole('region', { name: 'Responsible Managers' });
+        await userEvent.click(within(level(1)).getByRole('button', { name: 'Change level 1 Manager' }));
+        await within(level(1)).findByRole('option', { name: 'Third Manager' });
+        await userEvent.selectOptions(within(level(1)).getByLabelText('New Manager'), 'Third Manager');
+        await userEvent.type(within(level(1)).getByLabelText('Reason'), 'Away');
+        await changeTo(2, 'Third Manager', 'On leave');
+
+        await waitFor(() => expect(level(2)).toHaveTextContent('Next: Third Manager'));
+        expect(within(level(1)).getByLabelText('New Manager')).toHaveValue('');
+        expect(within(level(1)).getByLabelText('Reason')).toHaveValue('Away');
+        await userEvent.click(within(level(1)).getByRole('button', { name: 'Change level 1 Manager' }));
+        expect(api.assignManager).toHaveBeenLastCalledWith(42, expect.objectContaining({ level: 1, assigned_manager_id: null }));
+      });
+
+      it('level 1 approved meanwhile: shows the conflict and the frozen level, and does not retry', async () => {
+        vi.mocked(api.getStaffRequest).mockResolvedValueOnce(atLevel1()).mockResolvedValueOnce(atLevel2());
+        vi.mocked(api.assignManager).mockRejectedValue(
+          new ApiError(409, 'APPROVAL_LEVEL_CHANGED', 'This request has moved to another approval level; review it before continuing.', {}, {
+            current_status: 'PENDING_APPROVAL',
+            current_approval_level: 2,
+          }),
+        );
+        render(<ProcurementRequestDetail id={42} />);
+
+        await screen.findByRole('region', { name: 'Responsible Managers' });
+        await changeTo(1, 'Third Manager', 'On leave');
+
+        expect(await screen.findByRole('alert')).toHaveTextContent('This request has moved to another approval level');
+        await waitFor(() => expect(level(1)).toHaveTextContent('Approved by Dev Manager'));
+        expect(screen.queryByRole('form')).not.toBeInTheDocument();
+        expect(within(level(2)).getByRole('button', { name: 'Change level 2 Manager' })).toBeInTheDocument();
+        expect(api.assignManager).toHaveBeenCalledTimes(1);
+      });
+    });
+
     it('offers no assignment without assign_manager in allowed_actions', async () => {
       vi.mocked(api.getStaffRequest).mockResolvedValue(pending({ allowed_actions: [] }));
       render(<ProcurementRequestDetail id={42} />);
 
       await screen.findByRole('region', { name: 'Forwarded to the Manager' });
-      expect(screen.queryByRole('region', { name: /Responsible Manager|Assign a Manager/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('region', { name: /Responsible Managers?|Assign a Manager/ })).not.toBeInTheDocument();
     });
   });
 

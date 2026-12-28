@@ -20,6 +20,8 @@ class DecisionTest extends TestCase
         'quotations', 'quotation', 'quotation_revision', 'supplier', 'supplier_id', 'supplier_name', 'suppliers',
         'total_amount', 'amount', 'selected_quotation_id', 'recommendation_reason', 'forwarding',
         'forwarding_snapshot', 'restricted_details', 'owner', 'owner_id', 'actor', 'actor_id', 'decided_by',
+        'approval', 'approval_policy', 'approval_level', 'approval_levels', 'approval_levels_if_selected',
+        'current_level', 'current_approval_level', 'threshold', 'approval_threshold', 'second_manager', 'second_manager_id',
     ];
 
     private User $owner;
@@ -58,6 +60,7 @@ class DecisionTest extends TestCase
             'recommendation_reason' => 'Secret recommendation text',
             'expected_quotation_revision' => 1,
             'assigned_manager_id' => $this->manager->id,
+            'second_manager_id' => null,
         ])->assertOk();
 
         return $request->fresh();
@@ -66,13 +69,13 @@ class DecisionTest extends TestCase
     private function approve(array $body = ['comment' => 'OK for Q4'], ?PurchaseRequest $request = null, ?User $as = null): TestResponse
     {
         return $this->actingAs($as ?? $this->manager)
-            ->postJson('/api/requests/'.($request ?? $this->request)->id.'/approve', $body);
+            ->postJson('/api/requests/'.($request ?? $this->request)->id.'/approve', $body + ['expected_approval_level' => 1]);
     }
 
     private function reject(array $body = ['reason' => 'Over budget this quarter'], ?PurchaseRequest $request = null, ?User $as = null): TestResponse
     {
         return $this->actingAs($as ?? $this->manager)
-            ->postJson('/api/requests/'.($request ?? $this->request)->id.'/reject', $body);
+            ->postJson('/api/requests/'.($request ?? $this->request)->id.'/reject', $body + ['expected_approval_level' => 1]);
     }
 
     /** The request row and its audit entries as stored, for "nothing was stored" assertions. */
@@ -104,7 +107,7 @@ class DecisionTest extends TestCase
         $this->assertSame('APPROVED', $data['status']);
         $this->assertSame([], $data['allowed_actions']);
         $this->assertSame(
-            ['outcome' => 'APPROVED', 'note' => 'OK for Q4', 'decided_by' => ['id' => $this->manager->id, 'name' => $this->manager->name, 'role' => 'MANAGER'], 'decided_at' => $data['decision']['decided_at']],
+            ['outcome' => 'APPROVED', 'note' => 'OK for Q4', 'decided_by' => ['id' => $this->manager->id, 'name' => $this->manager->name, 'role' => 'MANAGER'], 'decided_at' => $data['decision']['decided_at'], 'approval_level' => 1],
             $data['decision'],
         );
         $this->assertMatchesRegularExpression('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/', $data['decision']['decided_at']);
@@ -113,7 +116,7 @@ class DecisionTest extends TestCase
 
         $this->assertSame(['CREATED', 'SUBMITTED', 'FORWARDED', 'APPROVED'], array_column($data['history'], 'event'));
         $this->assertSame(
-            ['event' => 'APPROVED', 'from_status' => 'PENDING_APPROVAL', 'to_status' => 'APPROVED', 'actor' => ['id' => $this->manager->id, 'name' => $this->manager->name, 'role' => 'MANAGER'], 'occurred_at' => $data['decision']['decided_at'], 'note' => 'OK for Q4', 'forwarding_snapshot' => null, 'assignment' => null],
+            ['event' => 'APPROVED', 'from_status' => 'PENDING_APPROVAL', 'to_status' => 'APPROVED', 'actor' => ['id' => $this->manager->id, 'name' => $this->manager->name, 'role' => 'MANAGER'], 'occurred_at' => $data['decision']['decided_at'], 'note' => 'OK for Q4', 'forwarding_snapshot' => null, 'assignment' => null, 'approval_level' => 1],
             $data['history'][3],
         );
 
@@ -434,8 +437,8 @@ class DecisionTest extends TestCase
             $this->actingAs($this->procurement)->postJson("$base/quotations", ['supplier_id' => $this->supplier()->id, 'total_amount' => '1.00', 'currency' => 'EUR']),
             $this->actingAs($this->procurement)->patchJson("$base/quotations/{$this->quotationId}", ['total_amount' => '1.00']),
             $this->actingAs($this->procurement)->deleteJson("$base/quotations/{$this->quotationId}"),
-            $this->actingAs($this->procurement)->postJson("$base/forward", ['selected_quotation_id' => $this->quotationId, 'recommendation_reason' => 'Again', 'expected_quotation_revision' => 1, 'assigned_manager_id' => $this->manager->id]),
-            $this->actingAs($this->procurement)->postJson("$base/assignment", ['assigned_manager_id' => $this->manager()->id, 'expected_assigned_manager_id' => $this->manager->id, 'reason' => 'Too late']),
+            $this->actingAs($this->procurement)->postJson("$base/forward", ['selected_quotation_id' => $this->quotationId, 'recommendation_reason' => 'Again', 'expected_quotation_revision' => 1, 'assigned_manager_id' => $this->manager->id, 'second_manager_id' => null]),
+            $this->actingAs($this->procurement)->postJson("$base/assignment", ['level' => 1, 'assigned_manager_id' => $this->manager()->id, 'expected_assigned_manager_id' => $this->manager->id, 'reason' => 'Too late']),
         ];
 
         foreach ($responses as $response) {

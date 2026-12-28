@@ -5,6 +5,17 @@ return [
     // Fixed currency list (decision D4). A request's currency must be one of these.
     'currencies' => ['EUR', 'USD', 'GBP'],
 
+    // DEMO POLICY, not a real business rule. A selected quotation at or above the threshold of its
+    // own currency needs two Manager approvals, below it one. The equal figures are not an
+    // exchange-rate equivalence: amounts are never converted. Every currency above needs an entry, a
+    // string with exactly two decimals. A change affects only requests forwarded after it (the
+    // threshold is frozen on the request); with a cached config, run `php artisan config:clear`.
+    'approval_thresholds' => [
+        'EUR' => '10000.00',
+        'USD' => '10000.00',
+        'GBP' => '10000.00',
+    ],
+
     // Field limits proposed in the API contract (§8, item 9).
     'limits' => [
         'title' => 200,

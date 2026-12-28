@@ -1,6 +1,6 @@
 # Procurement & Approval System — Laravel API
 
-Slice 1: session auth, Employee drafts and submission. Slice 2: Procurement suppliers and quotations on SUBMITTED requests. Slice 3: forwarding to the Manager. Slice 4: Manager approve/reject (one decision level). Slice 8: one responsible Manager per forwarded request (chosen when forwarding, reassigned only by Procurement, audited). See `../docs/api-contract.md`.
+Slice 1: session auth, Employee drafts and submission. Slice 2: Procurement suppliers and quotations on SUBMITTED requests. Slice 3: forwarding to the Manager. Slice 4: Manager approve/reject (one decision level). Slice 8: one responsible Manager per forwarded request (chosen when forwarding, reassigned only by Procurement, audited). Slice 10: two approvals, by two different Managers, when the selected amount reaches a demo threshold. See `../docs/api-contract.md`.
 
 ## Local setup
 
@@ -54,14 +54,27 @@ SHOW GRANTS FOR 'procurement_test'@'localhost';
 -- expect exactly: USAGE ON *.*  and  ALL PRIVILEGES ON `procurement\_test`.*
 ```
 
-### Safe commands (from `backend/`)
+### Commands (from `backend/`)
+
+**Guarded: they refuse any database but `procurement_test`.**
 
 | Purpose | Command |
 |---|---|
 | Run the suite | `php artisan test` (or `vendor/bin/phpunit`) |
+| API for the browser tests: migrate, seed and serve | `php artisan e2e:serve --env=testing` (started by `npm run test:e2e`; rarely run by hand) |
 | Reset the test database | `php artisan migrate:fresh --env=testing` |
-| Test database migration status | `php artisan migrate:status --env=testing` |
+
+**Manual: they use whatever database the loaded settings name, and check nothing.**
+
+| Purpose | Command |
+|---|---|
 | Apply new migrations to development (non-destructive) | `php artisan migrate` |
+| Seed the development accounts | `php artisan db:seed` |
+| Serve the development API | `php artisan serve --host=localhost --port=8000` |
+| Test database migration status (read-only) | `php artisan migrate:status --env=testing` |
+
+Do not add `--env=testing` to `migrate`, `db:seed` or `serve`: it does not make them guarded, and without a correct
+`.env.testing` they use the development database. The guarded commands do all three for the test database.
 
 ### What fails closed
 
@@ -75,7 +88,16 @@ SHOW GRANTS FOR 'procurement_test'@'localhost';
    (`DB::prohibitDestructiveCommands`, in `AppServiceProvider`) unless **every** configured connection points at
    `procurement_test` as `procurement_test`, so `--database=` cannot pick another target. They print
    "This command is prohibited from running in this environment." and exit 1.
-4. MySQL itself: the test account has no privileges outside `procurement_test`.
+4. `npm run test:e2e` starts its API with `php artisan e2e:serve --env=testing` (`routes/console.php`). It runs the
+   same live check as the tests (point 2) before it migrates and seeds, on that one connection. If `.env.testing` is
+   missing, Laravel falls back to `.env`, the development settings; the command then refuses and exits 1.
+   It also refuses a cached development config: run `php artisan config:clear`.
+5. The API it serves keeps that connection for as long as it runs. PHP's server boots Laravel again on every request,
+   so the checked settings are fixed in its process environment, where no `.env` file can replace them, and its
+   config cache path is one that cannot exist, so `php artisan config:cache` or `optimize` in this folder does not
+   reach it. `npm run test:e2e` asks the running API for its live `DATABASE()` and `CURRENT_USER()` before the first
+   test and after the last (`GET /api/testing/database`, a route that exists only in the testing environment).
+6. MySQL itself: the test account has no privileges outside `procurement_test`.
 
 Consequence: the development database cannot be reset through Artisan. To reset it deliberately, drop and
 recreate `procurement` as a MySQL administrator, then run `php artisan migrate --seed`.
@@ -88,7 +110,7 @@ recreate `procurement` as a MySQL administrator, then run `php artisan migrate -
 |---|---|
 | Install from the lockfile | `composer install` |
 | Formatting | `vendor/bin/pint --test` (drop `--test` to fix) |
-| Migrations | `php artisan migrate --env=testing` (optional; the tests migrate `procurement_test` themselves) |
+| Migrations | Not needed: the tests migrate `procurement_test` themselves |
 | Test suite | `php artisan test` |
 
 ## Development accounts
@@ -110,6 +132,18 @@ To fill the staff Overview locally, `php artisan db:seed --class=DemoDataSeeder`
 requests and six suppliers through the real actions. It changes nothing already there, and a second run adds nothing.
 There is no undo (audit entries are immutable), so back up the database first if you may want it back.
 
+## Approval threshold (demo policy)
+
+`approval_thresholds` in `config/procurement.php` holds one amount per supported currency, today `10000.00` each. It is a
+demo policy, not a business rule, and the equal figures are not an exchange rate. A selected quotation **at or above** the
+threshold of its own currency needs two approvals, below it one. The comparison (`app/Support/ApprovalPolicy.php`) is exact,
+in integer cents, and never converts between currencies.
+
+- To try another value, change it there (a string with two decimals) and run `php artisan config:clear` if the config is cached.
+- The threshold and the number of levels are frozen on the request at forwarding, so a change affects only later forwards.
+- Requests forwarded before the policy have no threshold and stay one level.
+- A missing or malformed threshold fails loudly (500) when a SUBMITTED request is shown or forwarded.
+
 ## Where things live
 
 | Concern | Location |
@@ -119,6 +153,8 @@ There is no undo (audit entries are immutable), so back up the database first if
 | Input shape (→ 422) | `app/Http/Requests/*` |
 | State rules (→ 409), submit completeness and currency match (→ 422), audit, `quotation_revision` | `app/Actions/*` (one transaction, row lock) |
 | Role-specific response shapes | `app/Http/Resources/Employee/*`, `app/Http/Resources/Staff/*` |
+| How many approvals an amount needs | `config/procurement.php` (`approval_thresholds`) + `app/Support/ApprovalPolicy.php` |
+| Who may decide now | `PurchaseRequest::currentApproverId()` / `scopeActionableFor()` |
 | Error envelope | `app/Exceptions/ApiErrorRenderer.php` |
 
 ## Frontend auth (Sanctum SPA)

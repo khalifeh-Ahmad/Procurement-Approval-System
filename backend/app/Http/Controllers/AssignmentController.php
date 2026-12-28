@@ -9,9 +9,9 @@ use App\Models\PurchaseRequest;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * Procurement assigns or reassigns the Manager of a PENDING_APPROVAL request. By the time this runs,
+ * Procurement assigns or reassigns the Manager of one level of a PENDING_APPROVAL request. By the time this runs,
  * the role (403), the request's visibility (404) and the input shape (422) have been checked. State,
- * the expected current Manager and the new Manager are checked in the action, under the row lock.
+ * the level, its expected current Manager and the new Manager are checked in the action, under the row lock.
  */
 class AssignmentController extends Controller
 {

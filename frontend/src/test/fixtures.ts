@@ -1,4 +1,4 @@
-import type { EmployeeRequestDetail, Overview, OverviewActionItem, Quotation, StaffRequestDetail, Supplier, User } from '@/lib/api/types';
+import type { EmployeeRequestDetail, Overview, OverviewActionItem, Quotation, StaffHistoryEntry, StaffRequestDetail, Supplier, User } from '@/lib/api/types';
 
 export const employee: User = { id: 1, name: 'Dev Employee', email: 'employee@procurement.test', role: 'EMPLOYEE' };
 
@@ -35,6 +35,7 @@ export function quotation(overrides: Partial<Quotation> = {}): Quotation {
     supplier_name: 'Supplier A',
     total_amount: '3100.00',
     currency: 'EUR',
+    approval_levels_if_selected: 1,
     updated_at: '2026-09-30T10:01:00Z',
     ...overrides,
   };
@@ -62,14 +63,16 @@ export function staffRequest(overrides: Partial<StaffRequestDetail> = {}): Staff
     status: 'SUBMITTED',
     owner: { id: 1, name: 'Dev Employee' },
     assigned_manager: null,
+    approval: null,
+    approval_policy: { amount: '10000.00', currency: 'EUR' },
     items: [{ id: 1, description: 'Laptop', quantity: 2 }],
     quotation_revision: 0,
     quotations,
     forwarding: null,
     decision: null,
     history: [
-      { event: 'CREATED', from_status: null, to_status: 'DRAFT', actor: { id: 1, name: 'Dev Employee', role: 'EMPLOYEE' }, occurred_at: '2026-09-28T08:00:00Z', note: null, forwarding_snapshot: null, assignment: null },
-      { event: 'SUBMITTED', from_status: 'DRAFT', to_status: 'SUBMITTED', actor: { id: 1, name: 'Dev Employee', role: 'EMPLOYEE' }, occurred_at: '2026-09-28T08:20:11Z', note: null, forwarding_snapshot: null, assignment: null },
+      { event: 'CREATED', from_status: null, to_status: 'DRAFT', actor: { id: 1, name: 'Dev Employee', role: 'EMPLOYEE' }, occurred_at: '2026-09-28T08:00:00Z', note: null, approval_level: null, forwarding_snapshot: null, assignment: null },
+      { event: 'SUBMITTED', from_status: 'DRAFT', to_status: 'SUBMITTED', actor: { id: 1, name: 'Dev Employee', role: 'EMPLOYEE' }, occurred_at: '2026-09-28T08:20:11Z', note: null, approval_level: null, forwarding_snapshot: null, assignment: null },
     ],
     allowed_actions:
       quotations.length > 0
@@ -88,8 +91,8 @@ export function pendingRequest(overrides: Partial<StaffRequestDetail> = {}): Sta
   const submitted = staffRequest({
     quotation_revision: 2,
     quotations: [
-      quotation({ id: 700, supplier_id: 10, supplier_name: 'Supplier A', total_amount: '3100.00' }),
-      quotation({ id: 701, supplier_id: 11, supplier_name: 'Supplier B', total_amount: '2950.00' }),
+      quotation({ id: 700, supplier_id: 10, supplier_name: 'Supplier A', total_amount: '3100.00', approval_levels_if_selected: null }),
+      quotation({ id: 701, supplier_id: 11, supplier_name: 'Supplier B', total_amount: '2950.00', approval_levels_if_selected: null }),
     ],
   });
   const procurement = { id: 2, name: 'Dev Procurement', role: 'PROCUREMENT' as const };
@@ -97,6 +100,8 @@ export function pendingRequest(overrides: Partial<StaffRequestDetail> = {}): Sta
     ...submitted,
     status: 'PENDING_APPROVAL',
     assigned_manager: { id: managerUser.id, name: managerUser.name },
+    approval: { levels: 1, current_level: 1, threshold: { amount: '10000.00', currency: 'EUR' }, second_manager: null },
+    approval_policy: null,
     forwarding: {
       selected_quotation_id: 701,
       recommendation_reason: 'Lowest price, 5-day delivery',
@@ -112,6 +117,7 @@ export function pendingRequest(overrides: Partial<StaffRequestDetail> = {}): Sta
         actor: procurement,
         occurred_at: '2026-09-30T13:05:40Z',
         note: null,
+        approval_level: null,
         forwarding_snapshot: {
           selected_quotation_id: 701,
           supplier_name: 'Supplier B',
@@ -120,6 +126,9 @@ export function pendingRequest(overrides: Partial<StaffRequestDetail> = {}): Sta
           recommendation_reason: 'Lowest price, 5-day delivery',
           quotation_revision: 2,
           assigned_manager: { id: managerUser.id, name: managerUser.name },
+          approval_levels: 1,
+          approval_threshold: '10000.00',
+          second_manager: null,
         },
         assignment: null,
       },
@@ -128,6 +137,46 @@ export function pendingRequest(overrides: Partial<StaffRequestDetail> = {}): Sta
     ...overrides,
   };
 }
+
+export const secondManager: User = { id: 4, name: 'Dev Manager Two', email: 'manager2@procurement.test', role: 'MANAGER' };
+
+/**
+ * A PENDING_APPROVAL request of 12000.00 EUR (Supplier B again) that needs two approvals: level 1 is
+ * managerUser's, level 2 is secondManager's. At level 2, level 1 was approved with a comment.
+ */
+export function twoLevelRequest(level: 1 | 2, overrides: Partial<StaffRequestDetail> = {}): StaffRequestDetail {
+  const request = pendingRequest();
+  const second = { id: secondManager.id, name: secondManager.name };
+  return {
+    ...request,
+    quotations: [request.quotations[0], { ...request.quotations[1], total_amount: '12000.00' }],
+    approval: { levels: 2, current_level: level, threshold: { amount: '10000.00', currency: 'EUR' }, second_manager: second },
+    history: [
+      ...request.history.map((entry) =>
+        entry.forwarding_snapshot
+          ? {
+              ...entry,
+              forwarding_snapshot: { ...entry.forwarding_snapshot, total_amount: '12000.00', approval_levels: 2 as const, second_manager: second },
+            }
+          : entry,
+      ),
+      ...(level === 2 ? [firstApproval] : []),
+    ],
+    ...overrides,
+  };
+}
+
+const firstApproval: StaffHistoryEntry = {
+  event: 'LEVEL_1_APPROVED',
+  from_status: 'PENDING_APPROVAL',
+  to_status: 'PENDING_APPROVAL',
+  actor: { id: managerUser.id, name: managerUser.name, role: 'MANAGER' },
+  occurred_at: '2026-10-01T09:00:00Z',
+  note: 'Needed this quarter',
+  approval_level: 1,
+  forwarding_snapshot: null,
+  assignment: null,
+};
 
 /** `request` after a Manager's decision, as the API returns it (every role gets no actions). */
 export function decided(
@@ -138,14 +187,15 @@ export function decided(
 ): StaffRequestDetail {
   const decidedBy = { id: manager.id, name: manager.name, role: manager.role };
   const decidedAt = '2026-10-02T09:14:03Z';
+  const level = request.approval?.current_level ?? 1;
   return {
     ...request,
     status: outcome,
     allowed_actions: [],
-    decision: { outcome, note, decided_by: decidedBy, decided_at: decidedAt },
+    decision: { outcome, note, decided_by: decidedBy, decided_at: decidedAt, approval_level: level },
     history: [
       ...request.history,
-      { event: outcome, from_status: 'PENDING_APPROVAL', to_status: outcome, actor: decidedBy, occurred_at: decidedAt, note, forwarding_snapshot: null, assignment: null },
+      { event: outcome, from_status: 'PENDING_APPROVAL', to_status: outcome, actor: decidedBy, occurred_at: decidedAt, note, approval_level: level, forwarding_snapshot: null, assignment: null },
     ],
   };
 }
@@ -159,6 +209,7 @@ export function actionItem(overrides: Partial<OverviewActionItem> = {}): Overvie
     owner: { id: 1, name: 'Dev Employee' },
     currency: 'EUR',
     selected_amount: null,
+    approval_level: null,
     waiting_since: '2026-12-02T13:05:40Z',
     ...overrides,
   };

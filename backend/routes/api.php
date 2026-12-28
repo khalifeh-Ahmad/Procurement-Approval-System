@@ -10,6 +10,7 @@ use App\Http\Controllers\OverviewController;
 use App\Http\Controllers\PurchaseRequestController;
 use App\Http\Controllers\QuotationController;
 use App\Http\Controllers\SupplierController;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/login', [SessionController::class, 'store'])->middleware('throttle:login');
@@ -50,15 +51,21 @@ Route::middleware('auth:sanctum')->group(function () {
 
         Route::post('/requests/{purchaseRequest}/forward', ForwardController::class);
 
-        // The Manager is chosen when forwarding; afterwards only Procurement may assign or change it.
+        // The Managers are chosen when forwarding; afterwards only Procurement may assign or change them.
         Route::get('/managers', ManagerController::class);
         Route::post('/requests/{purchaseRequest}/assignment', AssignmentController::class);
     });
 
-    // Only Managers decide, and only on requests assigned to them (checked under the row lock).
-    // One decision level: approve or reject a PENDING_APPROVAL request.
+    // Only Managers decide, and only at an approval level assigned to them (checked under the row
+    // lock). Approving level 1 of a two-level request is not final; every other decision is.
     Route::middleware('role:MANAGER')->group(function () {
         Route::post('/requests/{purchaseRequest}/approve', [DecisionController::class, 'approve']);
         Route::post('/requests/{purchaseRequest}/reject', [DecisionController::class, 'reject']);
     });
 });
+
+// Which database this process is really on, asked by the browser tests before and after a run
+// (frontend/e2e/support/database.ts). Exists only in the testing environment.
+if (app()->environment('testing')) {
+    Route::get('/testing/database', fn () => (array) DB::selectOne('select database() as `database`, current_user() as account'));
+}

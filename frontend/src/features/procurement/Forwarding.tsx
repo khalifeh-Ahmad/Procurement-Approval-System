@@ -5,14 +5,19 @@ import { FieldError, invalidProps, type FieldErrors } from '@/components/FieldEr
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { ApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
-import type { StaffRequestDetail } from '@/lib/api/types';
+import type { ApprovalThreshold, StaffRequestDetail, UserRef } from '@/lib/api/types';
 import { formatDateTime } from '@/lib/labels';
-import { ManagerSelect } from './Assignment';
+import { describeLevel } from '@/features/staff/approval';
+import { ManagerSelect, useManagers } from './Assignment';
 import { isStale } from './Quotations';
+
+/** The threshold exactly as the API sends it. It is a demo policy, and every screen that shows it says so. */
+const describeThreshold = ({ amount, currency }: ApprovalThreshold) => `${amount} ${currency} or more (demo policy)`;
 
 /**
  * Select a quotation, give the reason, choose the responsible Manager, and forward. Only that
- * Manager will be able to approve or reject the request. The body names
+ * Manager will be able to approve or reject the request. When the API says the chosen quotation
+ * needs two approvals, a second, different Manager is chosen for the final one. The body names
  * the quotation revision this screen shows: if the quotations changed since, the API refuses
  * (409 QUOTATIONS_CHANGED) and the user must review the latest list and forward again. This
  * form never retries on its own with a newer revision.
@@ -29,9 +34,13 @@ export function ForwardForm({
   const [selected, setSelected] = useState<number | null>(null);
   const [reason, setReason] = useState('');
   const [managerId, setManagerId] = useState<number | null>(null);
+  const [secondManagerId, setSecondManagerId] = useState<number | null>(null);
+  const managers = useManagers();
   const [errors, setErrors] = useState<FieldErrors>({});
   const [problem, setProblem] = useState<unknown>(null);
   const [pending, setPending] = useState(false);
+  const chosen = request.quotations.find((quotation) => quotation.id === selected);
+  const twoLevels = chosen?.approval_levels_if_selected === 2;
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -46,6 +55,7 @@ export function ForwardForm({
           recommendation_reason: reason,
           expected_quotation_revision: request.quotation_revision,
           assigned_manager_id: managerId,
+          second_manager_id: twoLevels ? secondManagerId : null,
         }),
       );
     } catch (error) {
@@ -77,7 +87,10 @@ export function ForwardForm({
                 name="selected_quotation_id"
                 value={quotation.id}
                 checked={selected === quotation.id}
-                onChange={() => setSelected(quotation.id)}
+                onChange={() => {
+                  setSelected(quotation.id);
+                  if (quotation.approval_levels_if_selected !== 2) setSecondManagerId(null);
+                }}
               />
               <span>
                 {quotation.supplier_name} — {quotation.total_amount} {quotation.currency}
@@ -99,13 +112,37 @@ export function ForwardForm({
           <FieldError id="recommendation-reason-error" messages={errors.recommendation_reason} />
         </div>
 
+        {twoLevels && (
+          <p className="notice notice-info">
+            Needs two approvals{request.approval_policy && `: ${describeThreshold(request.approval_policy)}`}.
+          </p>
+        )}
+
         <ManagerSelect
           id="forward-manager"
-          label="Manager who decides"
+          label={twoLevels ? 'First Manager' : 'Manager who decides'}
+          managers={managers}
           value={managerId}
-          onChange={setManagerId}
+          onChange={(id) => {
+            setManagerId(id);
+            // Possible while the second choice is hidden: the two must stay different.
+            if (id === secondManagerId) setSecondManagerId(null);
+          }}
           errors={errors.assigned_manager_id}
+          exclude={twoLevels ? [secondManagerId] : []}
         />
+
+        {twoLevels && (
+          <ManagerSelect
+            id="forward-second-manager"
+            label="Second Manager (final approval)"
+            managers={managers}
+            value={secondManagerId}
+            onChange={setSecondManagerId}
+            errors={errors.second_manager_id}
+            exclude={[managerId]}
+          />
+        )}
 
         <p className="muted">
           You are forwarding quotation revision {request.quotation_revision}. After forwarding, the quotations can no
@@ -125,6 +162,7 @@ export function ForwardForm({
 /**
  * What was forwarded, read-only. Supplier and amount come from the copy taken at forwarding. The
  * Manager shown is the CURRENT one; if Procurement changed it, the one chosen at forwarding is noted.
+ * With two approvals, each level says who it belongs to and whether it is done, waiting or next.
  */
 export function ForwardingSummary({
   request,
@@ -141,7 +179,7 @@ export function ForwardingSummary({
   const supplier = snapshot?.supplier_name ?? quotation?.supplier_name;
   const amount = snapshot ? `${snapshot.total_amount} ${snapshot.currency}` : quotation && `${quotation.total_amount} ${quotation.currency}`;
   const current = request.assigned_manager;
-  const original = snapshot?.assigned_manager ?? null;
+  const approval = request.approval;
 
   return (
     <section className="card forwarded" aria-labelledby="forwarded-heading">
@@ -163,16 +201,40 @@ export function ForwardingSummary({
             </>
           )}
         </dd>
-        <dt>Manager who decides</dt>
-        <dd>
-          {current?.name ?? <span className="muted">Not assigned</span>}
-          {original && original.id !== current?.id && (
-            <span className="muted"> (forwarded to {original.name})</span>
-          )}
-        </dd>
+        {approval?.levels === 2 ? (
+          <>
+            <dt>Approvals needed</dt>
+            <dd>Two{approval.threshold && `, for ${describeThreshold(approval.threshold)}`}</dd>
+            <dt>Level 1</dt>
+            <dd>
+              {describeLevel(request, 1)}
+              <ForwardedTo original={snapshot?.assigned_manager} current={current} />
+            </dd>
+            <dt>Level 2</dt>
+            <dd>
+              {describeLevel(request, 2)}
+              <ForwardedTo original={snapshot?.second_manager} current={approval.second_manager} />
+            </dd>
+          </>
+        ) : (
+          <>
+            <dt>Manager who decides</dt>
+            <dd>
+              {current?.name ?? <span className="muted">Not assigned</span>}
+              <ForwardedTo original={snapshot?.assigned_manager} current={current} />
+            </dd>
+          </>
+        )}
         <dt>Quotation revision</dt>
         <dd>{snapshot?.quotation_revision ?? request.quotation_revision}</dd>
       </dl>
     </section>
   );
+}
+
+/** Names the Manager chosen at forwarding if Procurement changed them since. */
+function ForwardedTo({ original, current }: { original?: UserRef | null; current: UserRef | null }) {
+  if (!original || original.id === current?.id) return null;
+
+  return <span className="muted"> (forwarded to {original.name})</span>;
 }

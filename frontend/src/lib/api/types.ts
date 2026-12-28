@@ -5,11 +5,15 @@ export type Role = 'EMPLOYEE' | 'PROCUREMENT' | 'MANAGER';
 
 export type RequestStatus = 'DRAFT' | 'SUBMITTED' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED';
 
-/** Staff history events. The two Manager assignment events do not change the status and may repeat. */
+/**
+ * Staff history events. The two Manager assignment events do not change the status and may repeat.
+ * LEVEL_1_APPROVED is the first of two approvals: the request stays PENDING_APPROVAL.
+ */
 export type AuditEvent =
   | 'CREATED'
   | 'SUBMITTED'
   | 'FORWARDED'
+  | 'LEVEL_1_APPROVED'
   | 'APPROVED'
   | 'REJECTED'
   | 'MANAGER_ASSIGNED'
@@ -106,6 +110,15 @@ export interface Actor {
   role: Role;
 }
 
+/** A request needs one approval or two, in order. */
+export type ApprovalLevel = 1 | 2;
+
+/** The demo policy: an amount at or above this one needs two approvals. A decimal string, never a number. */
+export interface ApprovalThreshold {
+  amount: string;
+  currency: string;
+}
+
 /** A quotation. `total_amount` is a decimal string ("2950.00"), never a number. */
 export interface Quotation {
   id: number;
@@ -114,6 +127,8 @@ export interface Quotation {
   supplier_name: string;
   total_amount: string;
   currency: string;
+  /** How many approvals forwarding this quotation would need. Null once the request is no longer SUBMITTED. */
+  approval_levels_if_selected: ApprovalLevel | null;
   updated_at: string;
 }
 
@@ -134,6 +149,10 @@ export interface ForwardingSnapshot {
   quotation_revision: number;
   /** The Manager chosen at forwarding; null on requests forwarded before Managers were assigned. */
   assigned_manager: UserRef | null;
+  /** These three are null on requests forwarded before two-level approval; second_manager also with one level. */
+  approval_levels: ApprovalLevel | null;
+  approval_threshold: string | null;
+  second_manager: UserRef | null;
 }
 
 /** Details of a MANAGER_ASSIGNED / MANAGER_REASSIGNED entry. Staff-only, the reason included. */
@@ -150,6 +169,8 @@ export interface StaffHistoryEntry {
   actor: Actor;
   occurred_at: string;
   note: string | null;
+  /** The level a decision or Manager assignment belongs to; null on every other event. */
+  approval_level: ApprovalLevel | null;
   forwarding_snapshot: ForwardingSnapshot | null;
   assignment: AssignmentChange | null;
 }
@@ -159,6 +180,15 @@ export interface StaffDecision {
   note: string | null;
   decided_by: Actor;
   decided_at: string;
+  approval_level: ApprovalLevel;
+}
+
+/** Where a forwarded request stands. `current_level` stays at the level that decided. */
+export interface ApprovalProgress {
+  levels: ApprovalLevel;
+  current_level: ApprovalLevel;
+  /** The level-2 Manager; null with one level. The level-1 Manager is `assigned_manager`. */
+  second_manager: UserRef | null;
 }
 
 export interface StaffRequestDetail {
@@ -168,8 +198,12 @@ export interface StaffRequestDetail {
   currency: string | null;
   status: RequestStatus;
   owner: { id: number; name: string };
-  /** The CURRENT responsible Manager: only they may decide. Null before forwarding and on legacy requests. */
+  /** The level-1 Manager (the one who approved, once level 1 has). Null before forwarding and on legacy requests. */
   assigned_manager: UserRef | null;
+  /** Null before forwarding. `threshold` is the one frozen at forwarding; null on older requests (one level). */
+  approval: (ApprovalProgress & { threshold: ApprovalThreshold | null }) | null;
+  /** What forwarding would apply now; null once the request is no longer SUBMITTED. */
+  approval_policy: ApprovalThreshold | null;
   items: Item[];
   /** +1 on every quotation create/edit/delete; forwarding must name the revision the user saw. */
   quotation_revision: number;
@@ -189,6 +223,7 @@ export interface StaffRequestSummary {
   currency: string | null;
   owner: { id: number; name: string };
   assigned_manager: UserRef | null;
+  approval: ApprovalProgress | null;
   created_at: string;
   updated_at: string;
 }
@@ -210,6 +245,9 @@ export interface OverviewActionItem {
   currency: string | null;
   /** Decimal string; null while no quotation is selected. */
   selected_amount: string | null;
+  /** The level that waits for this Manager; null for Procurement. */
+  approval_level: ApprovalLevel | null;
+  /** When it began waiting here: submitted, forwarded, or (level 2) approved at level 1. */
   waiting_since: string;
 }
 
@@ -253,12 +291,15 @@ export interface ForwardInput {
   expected_quotation_revision: number;
   /** null when no Manager is chosen; the API reports it as a field error. */
   assigned_manager_id: number | null;
+  /** The level-2 Manager; null when the amount needs one approval (the API refuses a Manager then). */
+  second_manager_id: number | null;
 }
 
-/** Assign or change the Manager of a PENDING_APPROVAL request (Procurement only). */
+/** Assign or change the Manager of one level of a PENDING_APPROVAL request (Procurement only). */
 export interface AssignmentInput {
+  level: ApprovalLevel;
   assigned_manager_id: number | null;
-  /** The current Manager this screen shows (null if none). A mismatch is 409 ASSIGNMENT_CHANGED. */
+  /** That level's Manager as this screen shows it (null if none). A mismatch is 409 ASSIGNMENT_CHANGED. */
   expected_assigned_manager_id: number | null;
   /** Internal: staff see it in the history, the requester never does. */
   reason: string;
@@ -267,9 +308,13 @@ export interface AssignmentInput {
 /** Approve body: the comment is optional; blank is stored as null. Visible to the requester. */
 export interface ApproveInput {
   comment: string | null;
+  /** The level on screen. A mismatch is 409 APPROVAL_LEVEL_CHANGED. */
+  expected_approval_level: ApprovalLevel;
 }
 
 /** Reject body: the reason is required and non-blank. Visible to the requester. */
 export interface RejectInput {
   reason: string;
+  /** As in ApproveInput. */
+  expected_approval_level: ApprovalLevel;
 }

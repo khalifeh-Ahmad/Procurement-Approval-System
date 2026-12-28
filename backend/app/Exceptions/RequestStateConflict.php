@@ -116,6 +116,20 @@ class RequestStateConflict extends ApiException
         );
     }
 
+    /**
+     * The caller acted on an approval level that is no longer the current one: a decision made on a
+     * stale screen (or sent twice), or a change of the level-1 Manager after level 1 has approved.
+     */
+    public static function approvalLevelChanged(PurchaseRequest $request): self
+    {
+        return new self(
+            409,
+            'APPROVAL_LEVEL_CHANGED',
+            'This request has moved to another approval level; review it before continuing.',
+            ['current_status' => $request->status->value, 'current_approval_level' => $request->current_approval_level],
+        );
+    }
+
     public static function final(PurchaseRequest $request): self
     {
         return new self(409, 'REQUEST_FINAL', 'Request is final.', ['current_status' => $request->status->value]);

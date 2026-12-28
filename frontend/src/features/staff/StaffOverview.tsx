@@ -23,7 +23,7 @@ const VIEWS = {
   MANAGER: {
     title: 'Approvals Overview',
     requests: '/manager/requests',
-    waiting: '/manager/requests', // starts on "pending approval, assigned to me"
+    waiting: '/manager/requests', // starts on "awaiting my decision"
     all: '/manager/requests?status=ALL&assigned=ALL',
   },
 } satisfies Record<StaffRole, Record<string, string>>;
@@ -189,7 +189,7 @@ function ActionCard({ role, item, href, now }: { role: StaffRole; item: Overview
   return (
     <Link href={href} className="action-card">
       <p className={`action-since dot-${item.status.toLowerCase()}`}>
-        {role === 'MANAGER' ? 'Forwarded' : 'Submitted'} {formatDay(item.waiting_since)}
+        {role === 'PROCUREMENT' ? 'Submitted' : item.approval_level === 2 ? 'First approved' : 'Forwarded'} {formatDay(item.waiting_since)}
       </p>
       <p className="action-title">{item.title || <em className="muted">Untitled</em>}</p>
       <p className="muted action-owner">{item.owner.name}</p>

@@ -11,6 +11,7 @@ use App\Models\PurchaseRequest;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The staff dashboard (API contract §2.6), read-only. Every figure covers the caller's visible
@@ -99,25 +100,36 @@ class OverviewController extends Controller
             ->all();
     }
 
-    /** Procurement: every SUBMITTED request. Manager: the PENDING_APPROVAL requests assigned to them. */
+    /** Procurement: every SUBMITTED request. Manager: the requests awaiting their decision now. */
     private function needsAction(User $user): array
     {
         $isManager = $user->role === Role::Manager;
 
-        $query = PurchaseRequest::query()->visibleTo($user)
-            ->where('status', $isManager ? RequestStatus::PendingApproval->value : RequestStatus::Submitted->value)
-            ->when($isManager, fn ($query) => $query->where('assigned_manager_id', $user->id));
+        $query = PurchaseRequest::query()->visibleTo($user);
+        $isManager
+            ? $query->actionableFor($user)
+            : $query->where('status', RequestStatus::Submitted->value);
 
         $total = $query->count();
 
+        // The event that began the current wait. A Manager at level 2 waits since the first approval.
+        $waitingSince = $isManager
+            ? DB::raw(sprintf(
+                "CASE WHEN purchase_requests.current_approval_level = 2 THEN '%s' ELSE '%s' END",
+                AuditEvent::Level1Approved->value,
+                AuditEvent::Forwarded->value,
+            ))
+            : AuditEvent::Submitted->value;
+
         // A subselect, not a join, so it can never drop a request that `total` counts. At most one
-        // entry matches: UNIQUE(purchase_request_id, step).
+        // entry matches: UNIQUE(purchase_request_id, step), and for the first approval
+        // UNIQUE(purchase_request_id, decision_level).
         $items = $query
-            ->select(['id', 'title', 'status', 'owner_id', 'currency', 'selected_quotation_id'])
+            ->select(['id', 'title', 'status', 'owner_id', 'currency', 'selected_quotation_id', 'current_approval_level'])
             ->addSelect(['waiting_since' => AuditEntry::query()
                 ->select('occurred_at')
                 ->whereColumn('purchase_request_id', 'purchase_requests.id')
-                ->where('event', $isManager ? AuditEvent::Forwarded->value : AuditEvent::Submitted->value)])
+                ->where('event', $waitingSince)])
             ->withCasts(['waiting_since' => 'datetime'])
             ->with(['owner:id,name', 'selectedQuotation:id,total_amount'])
             ->orderBy('waiting_since')
@@ -132,6 +144,8 @@ class OverviewController extends Controller
                 'currency' => $item->currency,
                 'selected_amount' => $item->selectedQuotation?->total_amount,
                 'waiting_since' => $this->iso($item->waiting_since),
+                // Null for Procurement: a SUBMITTED request has no approval level yet.
+                'approval_level' => $item->current_approval_level,
             ])
             ->all();
 

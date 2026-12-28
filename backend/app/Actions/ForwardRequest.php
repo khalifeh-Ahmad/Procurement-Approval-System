@@ -9,17 +9,20 @@ use App\Exceptions\RequestStateConflict;
 use App\Models\AuditEntry;
 use App\Models\PurchaseRequest;
 use App\Models\User;
+use App\Support\ApprovalPolicy;
 use Illuminate\Support\Facades\DB;
 
 /**
  * T2: SUBMITTED -> PENDING_APPROVAL (AC2.1–2.3). One transaction:
  *   lock the request -> state (409) -> revision (409) -> quotation rules (422) -> Manager (422)
- *   -> store selection, reason, Manager and status -> FORWARDED audit entry with the snapshot -> commit.
+ *   -> second Manager, required exactly when the selected amount needs two approvals (422)
+ *   -> store selection, reason, approval levels, Managers and status
+ *   -> FORWARDED audit entry with the snapshot -> commit.
  * Any exception rolls back everything, so a refused or failed forward stores nothing.
  */
 class ForwardRequest
 {
-    /** @param  array{selected_quotation_id: int, recommendation_reason: string, expected_quotation_revision: int, assigned_manager_id: int}  $data */
+    /** @param  array{selected_quotation_id: int, recommendation_reason: string, expected_quotation_revision: int, assigned_manager_id: int, second_manager_id: ?int}  $data */
     public function handle(PurchaseRequest $request, User $actor, array $data): PurchaseRequest
     {
         return DB::transaction(function () use ($request, $actor, $data) {
@@ -61,18 +64,26 @@ class ForwardRequest
                 ]);
             }
 
+            // From the locked quotation, never from the client: it only chooses the Managers.
+            $threshold = ApprovalPolicy::thresholdFor($selected->currency);
+            $levels = ApprovalPolicy::levelsFor($selected->total_amount, $selected->currency);
+            $secondManager = $this->secondManager($data['second_manager_id'], $levels, $manager, "$selected->currency $threshold");
+
             $locked->selected_quotation_id = $selected->id;
             $locked->recommendation_reason = $data['recommendation_reason'];
             $locked->assigned_manager_id = $manager->id;
-            // One level until the threshold policy ships. No threshold: grandfathered as one level.
-            $locked->approval_levels = 1;
+            // Frozen here: later config changes do not affect this request. The threshold is stored for
+            // one level too; NULL is left to requests forwarded before the policy (always one level).
+            $locked->approval_levels = $levels;
             $locked->current_approval_level = 1;
+            $locked->approval_threshold = $threshold;
+            $locked->second_manager_id = $secondManager?->id;
             $locked->status = RequestStatus::PendingApproval;
             $locked->save();
 
             // Historical copy: what was recommended and to whom, as it was at this moment (actor and
-            // time are the entry's own columns). The request's assigned_manager_id is the CURRENT
-            // Manager and may later change (MANAGER_REASSIGNED); this snapshot never does.
+            // time are the entry's own columns). The request's Managers may later change
+            // (MANAGER_REASSIGNED); this snapshot never does.
             AuditEntry::record($locked, AuditEvent::Forwarded, RequestStatus::Submitted, RequestStatus::PendingApproval, $actor, null, [
                 'selected_quotation_id' => $selected->id,
                 'supplier_name' => $selected->supplier_name,
@@ -82,9 +93,37 @@ class ForwardRequest
                 'quotation_revision' => $locked->quotation_revision,
                 'assigned_manager_id' => $manager->id,
                 'assigned_manager_name' => $manager->name,
+                'approval_levels' => $levels,
+                'approval_threshold' => $threshold,
+                'second_manager_id' => $secondManager?->id,
+                'second_manager_name' => $secondManager?->name,
             ]);
 
             return $locked;
         });
+    }
+
+    /** The level-2 Manager, or null when one approval is enough. */
+    private function secondManager(?int $id, int $levels, User $first, string $threshold): ?User
+    {
+        if ($levels === 1 && $id === null) {
+            return null;
+        }
+
+        $second = $id === null ? null : User::findManager($id);
+
+        $problem = match (true) {
+            $id === null => "A second Manager is required: the amount is at or above $threshold.",
+            $levels === 1 => 'This amount needs one approval; do not choose a second Manager.',
+            $second === null => 'The selected user is not a Manager.',
+            $second->id === $first->id => 'The second Manager must differ from the first.',
+            default => null,
+        };
+
+        if ($problem !== null) {
+            throw CodedValidationException::make('VALIDATION_FAILED', 'The given data was invalid.', ['second_manager_id' => [$problem]]);
+        }
+
+        return $second;
     }
 }

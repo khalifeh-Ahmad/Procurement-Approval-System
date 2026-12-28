@@ -63,6 +63,27 @@ describe('RequestDetail', () => {
     expect(entries[4]).toHaveTextContent('Ask again in Q1');
   });
 
+  it('shows a first approval with its comment, while the request stays pending without a decision', async () => {
+    vi.mocked(api.getRequest).mockResolvedValue({
+      ...rejected,
+      status: 'PENDING_APPROVAL',
+      decision: null,
+      history: [
+        ...rejected.history.slice(0, 3),
+        { event: 'LEVEL_1_APPROVED', from_status: 'PENDING_APPROVAL', to_status: 'PENDING_APPROVAL', actor_role: 'MANAGER', occurred_at: '2026-10-01T09:00:00Z', note: 'Needed <b>this quarter</b>' },
+      ],
+    });
+    render(<RequestDetail id={42} />);
+
+    const entry = within(await screen.findByRole('region', { name: 'History' })).getAllByRole('listitem')[3];
+    expect(entry.querySelector('.history-event')).toHaveTextContent(/^First approval$/);
+    expect(entry).toHaveTextContent('by Manager');
+    expect(entry).toHaveTextContent('Needed <b>this quarter</b>'); // plain text
+    expect(screen.getByText('Pending approval', { selector: '.badge' })).toBeInTheDocument();
+    expect(screen.queryByTestId('decision-note')).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/level|threshold|10000/i);
+  });
+
   it('offers edit and submit only when the backend lists them, and shows the result', async () => {
     vi.mocked(api.getRequest).mockResolvedValue(draft({ title: 'Ready', justification: 'x', currency: 'EUR' }));
     vi.mocked(api.submit).mockResolvedValue(

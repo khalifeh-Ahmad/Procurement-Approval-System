@@ -6,7 +6,7 @@ import { logIn, unique } from './support/ui';
 // The test database accumulates requests, so no figure is a fixed number: each is compared with the
 // response the page itself received, and that response with the one from before the test's own request.
 
-/** Through the API: a submitted request; with `forward`, also quoted at 12345.60 EUR and sent to Dev Manager. */
+/** Through the API: a submitted request; with `forward`, also quoted at 12345.60 EUR (two approvals) and sent to Dev Manager, then Dev Manager Two. */
 async function arrangeRequest(title: string, { forward }: { forward: boolean }): Promise<number> {
   const employee = await ApiSession.login(accounts.employee);
   const procurement = await ApiSession.login(accounts.procurement);
@@ -32,6 +32,7 @@ async function arrangeRequest(title: string, { forward }: { forward: boolean }):
       recommendation_reason: 'Only offer.',
       expected_quotation_revision: quoted.data.quotation_revision,
       assigned_manager_id: await managerId(procurement, managerNames.manager),
+      second_manager_id: await managerId(procurement, managerNames.manager2),
     });
     return id;
   } finally {
@@ -128,7 +129,7 @@ test('Manager lands on the Overview, sees the API’s figures and opens a waitin
   const nav = page.getByRole('navigation', { name: 'Main' });
   await expect(nav.locator('[aria-current="page"]')).toHaveText('Overview');
 
-  // Waiting is personal (assigned to this Manager); the other figures are not.
+  // Waiting is personal (this Manager's level; the second Manager's turn has not come); the other figures are not.
   expect(overview.needs_action.total).toBe(before.needs_action.total + 1);
   const other = await overviewFromApi(accounts.manager2);
   expect(other.needs_action.total).toBe(beforeOther.needs_action.total);

@@ -39,9 +39,11 @@ class PurchaseRequestController extends Controller
             ->when($request->validated('assigned_to'), fn ($query, $assignedTo) => $assignedTo === 'me'
                 ? $query->where('assigned_manager_id', $user->id)
                 : $query->whereNull('assigned_manager_id'))
+            ->when($request->validated('approver'), fn ($query) => $query->whereAny(['assigned_manager_id', 'second_manager_id'], $user->id))
+            ->when($request->validated('actionable_for'), fn ($query) => $query->actionableFor($user))
             ->when(
                 $user->role->isStaff(),
-                fn ($query) => $query->with(['owner', 'assignedManager']),
+                fn ($query) => $query->with(['owner', 'assignedManager', 'secondManager']),
                 fn ($query) => $query->select(PurchaseRequest::EMPLOYEE_COLUMNS),
             )
             ->orderByDesc('id')

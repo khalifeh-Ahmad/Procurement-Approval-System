@@ -87,6 +87,7 @@ class ForwardLockTest extends TestCase
                 'recommendation_reason' => 'Only one',
                 'expected_quotation_revision' => 0,
                 'assigned_manager_id' => $this->manager->id,
+                'second_manager_id' => null,
             ]);
             $this->fail('The forward did not wait for the row lock.');
         } catch (QueryException $e) {
@@ -113,6 +114,7 @@ class ForwardLockTest extends TestCase
             'recommendation_reason' => 'Only one',
             'expected_quotation_revision' => 0,
             'assigned_manager_id' => $this->manager->id,
+            'second_manager_id' => null,
         ]);
         $this->assertSame('PENDING_APPROVAL', $this->holder->table('purchase_requests')->where('id', $this->request->id)->value('status'));
         $this->assertSame($this->manager->id, $this->holder->table('purchase_requests')->where('id', $this->request->id)->value('assigned_manager_id'));
@@ -143,6 +145,7 @@ class ForwardLockTest extends TestCase
                 'recommendation_reason' => 'Second',
                 'expected_quotation_revision' => 0,
                 'assigned_manager_id' => $this->manager->id,
+                'second_manager_id' => null,
             ]);
             $this->fail('The second forward was accepted.');
         } catch (RequestStateConflict $e) {

@@ -21,9 +21,9 @@ class AuditEntry extends Model
 
     protected $guarded = ['*'];
 
-    // Staff-only details (AC6.2): the FORWARDED snapshot, the assignment reason and the Managers
-    // of an assignment change. Never serialised by accident.
-    protected $hidden = ['restricted_details', 'previous_manager_id', 'assigned_manager_id'];
+    // Staff-only details (AC6.2): the FORWARDED snapshot, the assignment reason, the Managers of an
+    // assignment change and the approval level. Never serialised by accident.
+    protected $hidden = ['restricted_details', 'previous_manager_id', 'assigned_manager_id', 'approval_level', 'decision_level'];
 
     protected function casts(): array
     {
