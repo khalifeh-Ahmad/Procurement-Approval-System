@@ -1,0 +1,12 @@
+# Settings stay on this computer; the container gets its own from compose.yaml.
+.env*
+
+# Built inside the container, for its own platform.
+/node_modules
+/.next
+/.next-e2e
+*.tsbuildinfo
+
+/test-results
+/playwright-report
+**/.DS_Store

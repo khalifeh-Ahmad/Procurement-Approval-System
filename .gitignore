@@ -1,2 +1,5 @@
 # macOS Finder metadata
 .DS_Store
+
+# Docker Compose passwords (from .env.example)
+/.env
