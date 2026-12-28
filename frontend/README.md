@@ -103,6 +103,9 @@ suite rebuilds it.
   session cookie is HttpOnly, so this code can never read it; no bearer or other authentication token is used,
   and nothing about the login is kept in localStorage. On load, `/api/me` decides whether the user is logged in.
   Next.js renders the pages but never calls the API on the server.
+- **Login.** Wrong credentials empty the password field: its dots fall out of it (`passwordDots.ts`), the message appears
+  under it and the focus stays there. Correct ones gather into a check mark, and the app opens 850 ms later. With reduced
+  motion there are no dots and no wait.
 - **CSRF.** This is the one cookie JavaScript reads. Before the first POST/PUT, the client fetches
   `GET /sanctum/csrf-cookie`; Laravel sets the non-HttpOnly `XSRF-TOKEN` cookie, and the client reads it and sends
   its decoded value as the `X-XSRF-TOKEN` header. On 419 it fetches a fresh cookie and retries once; a second 419

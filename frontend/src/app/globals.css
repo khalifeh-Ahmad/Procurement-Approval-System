@@ -685,19 +685,186 @@ option {
 }
 
 .login-card {
+  position: relative; /* the falling dots are placed in it */
   width: 100%;
   max-width: 400px;
   padding: 24px;
 }
 
-.login-card h1,
+.login-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 24px;
+}
+
+.login-head h1 {
+  font-size: 1.375rem;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+.login-head p {
+  font-size: 0.875rem;
+}
+
+.login-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-field);
+  background: var(--teal);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3);
+  color: var(--primary-text);
+}
+
+.login-mark svg,
+.login-reveal svg,
+.login-check svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .login-card .notice {
   margin-bottom: 16px;
 }
 
-.login-card .button {
+.login-card > .button {
   width: 100%;
   min-height: 44px;
+  gap: 8px;
+}
+
+/* It stays lit while it works and says "Welcome back", instead of going grey in between. */
+.login-card > .button[data-busy] {
+  background: var(--teal);
+  border-color: transparent;
+  color: var(--primary-text);
+}
+
+.login-card .login-password {
+  margin-bottom: 8px;
+}
+
+.login-password-box {
+  position: relative;
+}
+
+.login-password-box input {
+  width: 100%;
+  padding-right: 48px;
+}
+
+/* Urbanist's bullet is a speck. Verdana's is large enough to watch fall. */
+.login-password-box input[type='password'] {
+  font-family: Verdana, var(--font-sans), sans-serif;
+  font-size: 1.25rem;
+  letter-spacing: 0.06em;
+}
+
+.login-reveal {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-field);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.login-reveal:hover {
+  color: var(--text);
+}
+
+.login-reveal svg {
+  width: 20px;
+  height: 20px;
+}
+
+.login-error {
+  min-height: 1.5em;
+}
+
+.login-dots {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.login-dots span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 50%;
+  background: var(--text);
+  will-change: transform;
+}
+
+.login-password[data-done] input {
+  border-color: var(--primary);
+}
+
+.login-check {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: auto;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--primary-text);
+  /* Opens as the dots arrive (gatherDots: 280ms). */
+  animation: login-check 260ms 240ms var(--ease) backwards;
+}
+
+.login-check svg {
+  stroke-width: 2.4;
+}
+
+.login-check path {
+  stroke-dasharray: 16;
+  animation: login-check-draw 220ms 360ms var(--ease) backwards;
+}
+
+@keyframes login-check {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+}
+
+@keyframes login-check-draw {
+  from {
+    stroke-dashoffset: 16;
+  }
+}
+
+.login-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: login-spin 700ms linear infinite;
+}
+
+@keyframes login-spin {
+  to {
+    transform: rotate(1turn);
+  }
 }
 
 .item-row {
@@ -2145,6 +2312,15 @@ fieldset.field legend {
   .button:active {
     transform: none;
   }
+
+  .login-check,
+  .login-check path {
+    animation: none;
+  }
+
+  .login-spinner {
+    display: none;
+  }
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
@@ -2189,6 +2365,16 @@ fieldset.field legend {
 
   .legend-submitted::before {
     forced-color-adjust: none;
+  }
+
+  .login-mark,
+  .login-check {
+    border: 1px solid CanvasText;
+  }
+
+  .login-dots span {
+    forced-color-adjust: none;
+    background: CanvasText;
   }
 
   .main-nav a[aria-current],
