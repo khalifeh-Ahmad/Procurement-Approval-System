@@ -5,8 +5,6 @@ namespace Tests\Feature\ApprovalLevels;
 use App\Models\PurchaseRequest;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
-use Illuminate\Support\Facades\DB;
-use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
 /**
@@ -22,7 +20,7 @@ use Tests\TestCase;
  */
 class TwoLevelLockTest extends TestCase
 {
-    use BuildsApprovals, DatabaseTruncation;
+    use BuildsApprovals, DatabaseTruncation, SeparateSessions;
 
     protected function setUp(): void
     {
@@ -33,84 +31,10 @@ class TwoLevelLockTest extends TestCase
 
     protected function tearDown(): void
     {
-        DB::purge('lock_holder');
         // Leave committed rows behind for no one: later RefreshDatabase tests assume empty tables.
         $this->truncateTablesForAllConnections();
 
         parent::tearDown();
-    }
-
-    // --- Two sessions -------------------------------------------------------------------------------
-
-    private function process(User $as, PurchaseRequest $request, string $action, array $body): Process
-    {
-        // Explicit, not only inherited: the child must load .env.testing and never .env.
-        return new Process(
-            [PHP_BINARY, __DIR__.'/separate-session.php', json_encode(['user' => $as->id, 'path' => "/api/requests/{$request->id}/$action", 'body' => $body])],
-            base_path(),
-            ['APP_ENV' => 'testing', 'DB_CONNECTION' => 'mysql', 'DB_DATABASE' => 'procurement_test', 'DB_USERNAME' => 'procurement_test', 'DB_URL' => ''],
-            timeout: 30,
-        );
-    }
-
-    /** @return array{status: int, code: ?string, details: ?array} */
-    private function resultOf(Process $process): array
-    {
-        $this->assertSame(1, preg_match('/^RESULT (.+)$/m', $process->getOutput(), $match), $process->getOutput().$process->getErrorOutput());
-
-        return json_decode($match[1], true);
-    }
-
-    /** The other party's request, complete and committed; it must succeed. */
-    private function otherSession(User $as, PurchaseRequest $request, string $action, array $body): void
-    {
-        $process = $this->process($as, $request, $action, $body);
-        $process->run();
-        $this->assertSame(200, $this->resultOf($process)['status'], $process->getOutput());
-    }
-
-    /** Runs $other when this session is about to lock the request row, having already read it. */
-    private function justBeforeTheLock(callable $other): void
-    {
-        $done = false;
-        DB::connection()->beforeExecuting(function (string $sql) use (&$done, $other) {
-            if (! $done && str_contains($sql, 'purchase_requests') && str_contains($sql, 'for update')) {
-                $done = true;
-                $other();
-            }
-        });
-        $this->beforeApplicationDestroyed(function () use (&$done) {
-            $this->assertTrue($done, 'The action never locked the request row.');
-        });
-    }
-
-    /** Starts both requests, releases the row only once both wait for it, and returns both results. */
-    private function inParallel(PurchaseRequest $request, Process $a, Process $b): array
-    {
-        config(['database.connections.lock_holder' => config('database.connections.'.config('database.default'))]);
-        $holder = DB::connection('lock_holder');
-        $holder->beginTransaction();
-
-        try {
-            $holder->select('select id from purchase_requests where id = ? for update', [$request->id]);
-            $a->start();
-            $b->start();
-
-            $deadline = microtime(true) + 20;
-            while (! (str_contains($a->getOutput(), 'LOCKING') && str_contains($b->getOutput(), 'LOCKING'))) {
-                $this->assertLessThan($deadline, microtime(true), 'Both sessions reach the lock: '.$a->getErrorOutput().$b->getErrorOutput());
-                usleep(20_000);
-            }
-            usleep(300_000); // LOCKING is printed just before the statement is sent
-
-            $this->assertTrue($a->isRunning() && $b->isRunning(), 'Both sessions wait for the row');
-        } finally {
-            $holder->rollBack();
-            $a->wait();
-            $b->wait();
-        }
-
-        return [$this->resultOf($a), $this->resultOf($b)];
     }
 
     private function approval(int $level): array

@@ -1,9 +1,10 @@
 <?php
 
 /*
- * One API request in a PHP process (and so a MySQL session) of its own, for TwoLevelLockTest:
- *   php separate-session.php '{"user":1,"path":"/api/requests/1/approve","body":{...}}'
- * Prints LOCKING just before it asks for the purchase_requests row lock, then RESULT {json}.
+ * One API request in a PHP process (and so a MySQL session) of its own, for the SeparateSessions trait:
+ *   php separate-session.php '{"user":1,"method":"POST","path":"/api/requests/1/approve","body":{...}}'
+ * "method" is POST unless given. Prints LOCKING purchase_requests and LOCKING budgets, each just before the
+ * first statement that locks a row there (creating a budget does so in its insert), then RESULT {json}.
  * Refuses to run on anything but the isolated test database.
  */
 
@@ -27,18 +28,22 @@ TestDatabaseGuard::assertSafe();
 
 $call = json_decode($argv[1], true, flags: JSON_THROW_ON_ERROR);
 
-$announced = false;
+$announced = [];
 DB::connection()->beforeExecuting(function (string $sql) use (&$announced) {
-    if (! $announced && str_contains($sql, 'purchase_requests') && str_contains($sql, 'for update')) {
-        $announced = true;
-        fwrite(STDOUT, "LOCKING\n");
+    foreach (['purchase_requests', 'budgets'] as $table) {
+        $locks = str_contains($sql, "from `$table`") && str_contains($sql, 'for update')
+            || str_starts_with($sql, "update `$table`") || str_starts_with($sql, "insert into `$table`");
+        if ($locks && ! in_array($table, $announced, true)) {
+            $announced[] = $table;
+            fwrite(STDOUT, "LOCKING $table\n");
+        }
     }
 });
 
 Auth::guard('web')->setUser(User::query()->findOrFail($call['user']));
 
 $response = $app->make(HttpKernel::class)->handle(Request::create(
-    $call['path'], 'POST',
+    $call['path'], $call['method'] ?? 'POST',
     server: ['HTTP_ACCEPT' => 'application/json', 'CONTENT_TYPE' => 'application/json'],
     content: json_encode($call['body'], JSON_THROW_ON_ERROR),
 ));
@@ -48,4 +53,6 @@ fwrite(STDOUT, 'RESULT '.json_encode([
     'status' => $response->getStatusCode(),
     'code' => $body['code'] ?? null,
     'details' => $body['details'] ?? null,
+    'message' => $body['message'] ?? null,
+    'errors' => $body['errors'] ?? null,
 ])."\n");
