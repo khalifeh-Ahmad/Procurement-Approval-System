@@ -1,4 +1,4 @@
-import type { EmployeeRequestDetail, Overview, OverviewActionItem, Quotation, StaffHistoryEntry, StaffRequestDetail, Supplier, User } from '@/lib/api/types';
+import type { Budget, BudgetDetail, EmployeeRequestDetail, Overview, OverviewActionItem, Quotation, StaffHistoryEntry, StaffRequestDetail, Supplier, User } from '@/lib/api/types';
 
 export const employee: User = { id: 1, name: 'Dev Employee', email: 'employee@procurement.test', role: 'EMPLOYEE' };
 
@@ -237,6 +237,36 @@ export function overview(overrides: Partial<Overview> = {}): Overview {
       { currency: 'USD', total_amount: '4100.50' },
     ],
     needs_action: { total: 1, items: [actionItem()] },
+    ...overrides,
+  };
+}
+
+/** A budget as the list returns it (contract §2.7): Operations, 2027, EUR 60000.00. */
+export function budget(overrides: Partial<Budget> = {}): Budget {
+  return {
+    id: 7,
+    department: { id: 1, name: 'Operations' },
+    year: 2027,
+    currency: 'EUR',
+    amount: '60000.00',
+    reserved_amount: '0.00',
+    approved_amount: '0.00',
+    available_amount: '60000.00',
+    created_at: '2026-12-28T10:00:00Z',
+    updated_at: '2026-12-29T09:30:00Z',
+    ...overrides,
+  };
+}
+
+/** The same budget with its history: created with 50000.00, then raised to 60000.00. */
+export function budgetDetail(overrides: Partial<BudgetDetail> = {}): BudgetDetail {
+  const finance = { id: financeUser.id, name: financeUser.name };
+  return {
+    ...budget(),
+    changes: [
+      { previous_amount: null, new_amount: '50000.00', reason: 'Plan 2027', changed_by: finance, occurred_at: '2026-12-28T10:00:00Z' },
+      { previous_amount: '50000.00', new_amount: '60000.00', reason: 'Two more hires', changed_by: finance, occurred_at: '2026-12-29T09:30:00Z' },
+    ],
     ...overrides,
   };
 }

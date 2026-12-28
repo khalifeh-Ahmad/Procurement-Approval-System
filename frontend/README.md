@@ -36,7 +36,7 @@ Open `http://localhost:3000`, not `127.0.0.1:3000`: the session and XSRF cookies
 Log in with a development account from `../backend/README.md` (Employee: `employee@procurement.test`,
 Procurement: `procurement@procurement.test`, Managers: `manager@procurement.test`, `manager2@procurement.test`).
 Employees land on their own requests; Procurement and Managers land on their Overview. Finance
-(`finance@procurement.test`) lands on `/finance`, which only says that budget screens are not available yet.
+(`finance@procurement.test`) lands on the budgets at `/finance`.
 
 ## Checks
 
@@ -95,7 +95,7 @@ suite rebuilds it.
 | Employee screens | `src/features/requests/*`, routes in `src/app/(employee)/` |
 | Procurement screens | `src/features/procurement/*`, routes in `src/app/procurement/` |
 | Manager screens | `src/features/manager/*`, routes in `src/app/manager/` |
-| Finance landing page (no budget screens yet) | `src/app/finance/` |
+| Finance screens | `src/features/finance/*`, routes in `src/app/finance/` |
 | Staff Overview and its chart | `src/features/staff/StaffOverview.tsx`, `OverviewChart.tsx` |
 | Shared staff list, history, loading | `src/features/staff/*` |
 | Design tokens and every style | `src/app/globals.css` |
@@ -121,8 +121,8 @@ suite rebuilds it.
 - **Roles are kept apart.** Employee and staff responses have separate types, and Employee screens only use
   the Employee ones. The API decides the shape from the session's role; the screens never filter fields.
 - **Money.** Amounts are decimal strings (`"2950.00"`) from input to API to screen; they are never parsed into
-  numbers. The API validates the format. The Overview groups thousands on the string, and lists one total per
-  currency; it never adds currencies together.
+  numbers. The API validates the format. The Overview and the Finance screens group thousands on the string. The
+  Overview lists one total per currency; it never adds currencies together.
 - **Look.** Dark only: glass panels over a leaf photo. The font is Urbanist through `next/font/google`; it is
   downloaded when the app is built (so the build needs network access) and then served by the app itself. It has no
   tabular figures, so amounts are right-aligned. The photo, `public/sage-leaves.webp`, is "A close up of a plant"

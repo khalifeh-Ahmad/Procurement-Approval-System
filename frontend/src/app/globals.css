@@ -1383,6 +1383,27 @@ fieldset.field legend {
   margin-top: 6px;
 }
 
+/* Budgets: below 1080px a line under the department replaces the columns that do not fit. */
+.budget-form {
+  max-width: 40rem;
+}
+
+.budget-form .field-row {
+  row-gap: 16px;
+}
+
+.budget-form .field-row .field {
+  margin-bottom: 0;
+}
+
+.items-table .col-wide {
+  white-space: nowrap;
+}
+
+.budget-meta {
+  display: none;
+}
+
 /* Overview */
 .overview-head {
   display: flex;
@@ -1668,6 +1689,10 @@ fieldset.field legend {
 
 .value-rows {
   margin: 0;
+}
+
+.hero + .value-rows {
+  margin-top: 16px;
 }
 
 .value-rows > div {
@@ -2098,6 +2123,30 @@ fieldset.field legend {
   .figures {
     column-gap: 32px;
   }
+
+  .col-wide {
+    display: none;
+  }
+
+  .budget-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 14px;
+    overflow: hidden; /* clips the dot at the start of each line */
+    overflow-wrap: normal;
+    font-size: 0.875rem;
+    line-height: 1.43;
+  }
+
+  .budget-meta span {
+    position: relative;
+  }
+
+  .budget-meta span::before {
+    content: '·';
+    position: absolute;
+    left: -9px;
+  }
 }
 
 @media (max-width: 600px) {
@@ -2272,7 +2321,8 @@ fieldset.field legend {
   }
 
   .panel-empty a,
-  .action-more a {
+  .action-more a,
+  .budget-link {
     display: inline-flex;
     align-items: center;
     min-height: 44px;

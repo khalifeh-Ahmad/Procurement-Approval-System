@@ -155,6 +155,7 @@ class BudgetTest extends TestCase
             }
         }
 
+        $this->assertRefused(fn () => $this->add(['department_id' => null]), 'department_id', 'The department field is required.');
         $this->add(['reason' => str_repeat('ä', 2000)])->assertCreated();
     }
 

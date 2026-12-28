@@ -34,4 +34,9 @@ class CreateBudgetRequest extends FormRequest
             ...Money::inputMessages('amount', 'amount'),
         ];
     }
+
+    public function attributes(): array
+    {
+        return ['department_id' => 'department'];
+    }
 }
