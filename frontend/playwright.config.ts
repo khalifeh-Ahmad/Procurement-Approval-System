@@ -2,8 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 // Browser tests against the real Laravel API. Both servers are started here on their own ports, and
 // the API uses the isolated `procurement_test` database — never the development database: e2e:serve
-// refuses any other database or account before it writes (backend/README.md, Testing). Existing
-// servers are never reused.
+// refuses any other database or account before it writes, and fixes the one it checked for the server's
+// whole life (backend/README.md, Testing). Existing servers are never reused.
 const FRONTEND_PORT = Number(process.env.E2E_FRONTEND_PORT ?? 3101);
 const API_PORT = Number(process.env.E2E_API_PORT ?? 8101);
 
@@ -14,6 +14,9 @@ export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
   workers: 1,
+  // Before the first test and after the last, the running API must report the test database itself.
+  globalSetup: './e2e/support/database.ts',
+  globalTeardown: './e2e/support/database.ts',
   retries: process.env.CI ? 1 : 0,
   forbidOnly: Boolean(process.env.CI),
   reporter: process.env.CI ? 'github' : 'list',
