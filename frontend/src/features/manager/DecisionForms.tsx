@@ -18,7 +18,7 @@ export interface UnsentNote {
 
 // Contract §5.1: said next to both fields, before submission. The note is never an internal note.
 const VISIBLE_TO_REQUESTER =
-  'Visible to the requester. Do not include supplier names, amounts or the recommendation.';
+  'Visible to the requester. Do not include supplier names, amounts, budget figures or the recommendation.';
 
 /**
  * Approve with an optional comment, or reject with a required reason. Each button appears only

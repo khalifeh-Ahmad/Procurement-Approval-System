@@ -8,6 +8,7 @@ import { api } from '@/lib/api/endpoints';
 import type { ApprovalThreshold, StaffRequestDetail, UserRef } from '@/lib/api/types';
 import { formatDateTime } from '@/lib/labels';
 import { describeLevel } from '@/features/staff/approval';
+import { OverBudgetBadge } from '@/features/staff/BudgetPanel';
 import { ManagerSelect, useManagers } from './Assignment';
 import { isStale } from './Quotations';
 
@@ -20,15 +21,18 @@ const describeThreshold = ({ amount, currency }: ApprovalThreshold) => `${amount
  * needs two approvals, a second, different Manager is chosen for the final one. The body names
  * the quotation revision this screen shows: if the quotations changed since, the API refuses
  * (409 QUOTATIONS_CHANGED) and the user must review the latest list and forward again. This
- * form never retries on its own with a newer revision.
+ * form never retries on its own with a newer revision. A refusal because of the budget (422) keeps
+ * everything that was entered; the caller loads the latest figures behind it.
  */
 export function ForwardForm({
   request,
   onForwarded,
+  onBudgetRefused,
   onStale,
 }: {
   request: StaffRequestDetail;
   onForwarded: (request: StaffRequestDetail) => void;
+  onBudgetRefused: () => void;
   onStale: (error: unknown) => void;
 }) {
   const [selected, setSelected] = useState<number | null>(null);
@@ -66,6 +70,7 @@ export function ForwardForm({
       } else {
         if (error instanceof ApiError && error.status === 422) setErrors(error.errors);
         setProblem(error);
+        if (error instanceof ApiError && ['NO_BUDGET', 'BUDGET_EXCEEDED'].includes(error.code)) onBudgetRefused();
       }
     } finally {
       setPending(false);
@@ -94,6 +99,7 @@ export function ForwardForm({
               />
               <span>
                 {quotation.supplier_name} — {quotation.total_amount} {quotation.currency}
+                <OverBudgetBadge request={request} quotation={quotation} />
               </span>
             </label>
           ))}

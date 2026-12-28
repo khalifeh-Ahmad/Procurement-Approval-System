@@ -10,6 +10,7 @@ import { STATUS_LABELS, formatDateTime } from '@/lib/labels';
 import { ForwardingSummary } from '@/features/procurement/Forwarding';
 import { Quotations } from '@/features/procurement/Quotations';
 import { currentApprover } from '@/features/staff/approval';
+import { BudgetPanel } from '@/features/staff/BudgetPanel';
 import { DecisionPanel } from '@/features/requests/DecisionPanel';
 import { ItemsTable } from '@/features/requests/ItemsTable';
 import { StaffHistory } from '@/features/staff/StaffHistory';
@@ -125,6 +126,8 @@ export function ManagerRequestDetail({ id }: { id: number }) {
             request={request}
             intro="Recorded by Procurement. The highlighted quotation is the one they recommend."
           />
+
+          <BudgetPanel request={request} />
 
           <DecisionForms
             request={request}

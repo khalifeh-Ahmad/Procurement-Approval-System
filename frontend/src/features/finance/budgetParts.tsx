@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type ReactNode } from 'react';
 import { groupThousands } from '@/features/staff/overviewFormat';
+import type { Budget } from '@/lib/api/types';
 
 /** "EUR 60,000.00". The amount stays the API's decimal string, never a number. */
 export const money = (currency: string, amount: string) => `${currency} ${groupThousands(amount)}`;
@@ -13,6 +14,32 @@ export function FiguresNote() {
       Available is allocated minus reserved and approved. Reserved is for requests awaiting approval. Approved is
       permission to buy, not money paid.
     </p>
+  );
+}
+
+/** The figures of one budget, for Finance and in a staff request detail. */
+export function BudgetFigures({ budget }: { budget: Omit<Budget, 'created_at' | 'updated_at'> }) {
+  return (
+    <>
+      <p className="hero">
+        <strong>{money(budget.currency, budget.available_amount)}</strong> available
+      </p>
+      <dl className="value-rows">
+        <div>
+          <dt>Allocated</dt>
+          <dd>{money(budget.currency, budget.amount)}</dd>
+        </div>
+        <div>
+          <dt>Reserved</dt>
+          <dd>{money(budget.currency, budget.reserved_amount)}</dd>
+        </div>
+        <div>
+          <dt>Approved</dt>
+          <dd>{money(budget.currency, budget.approved_amount)}</dd>
+        </div>
+      </dl>
+      <FiguresNote />
+    </>
   );
 }
 

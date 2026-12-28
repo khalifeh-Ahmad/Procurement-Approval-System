@@ -103,7 +103,7 @@ test('Two approvals: Procurement chooses both Managers, each approves in turn, t
   await row(page, title).click();
   await expect(page.getByRole('region', { name: 'Your decision' })).toContainText('Approving passes the request to Dev Manager Two for the final approval; rejecting is final.');
   for (const field of [approveForm(page).getByLabel('Comment (optional)'), rejectForm(page).getByLabel('Reason for rejecting')]) {
-    await expect(field).toHaveAccessibleDescription(/Visible to the requester\. Do not include supplier names, amounts or the recommendation\./);
+    await expect(field).toHaveAccessibleDescription(/Visible to the requester\. Do not include supplier names, amounts, budget figures or the recommendation\./);
   }
   await approveForm(page).getByLabel('Comment (optional)').fill('Needed for the new meeting rooms.');
   await approveForm(page).getByRole('button', { name: 'Approve (first of two)' }).click();

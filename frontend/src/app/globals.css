@@ -1069,6 +1069,20 @@ fieldset.field legend {
   margin-left: 8px;
 }
 
+/* Beside a supplier's name or an amount. No dot: that would be a status, and this is a hint. */
+.badge-over {
+  margin-block: 2px;
+  border-radius: var(--radius-tile);
+  background: var(--warning-bg);
+  color: var(--warning);
+  overflow-wrap: normal;
+  white-space: normal;
+}
+
+.badge-over::before {
+  display: none;
+}
+
 .decision,
 .forwarded {
   border-color: rgb(223 230 230 / 0.45);
@@ -2275,6 +2289,12 @@ fieldset.field legend {
 
   .items-table :is(th, td):not(:last-child) {
     padding-right: 6px;
+  }
+
+  /* Only the words: with the chip around them they push the table off the screen. */
+  .items-table .badge-over {
+    padding: 0;
+    background: none;
   }
 
   /* "Confirm delete" above "Cancel": side by side they push the table off the screen. */

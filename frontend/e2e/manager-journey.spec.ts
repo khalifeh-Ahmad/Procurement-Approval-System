@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { ApiSession, accounts, managerId, managerNames } from './support/api';
 import { logIn, openRequests, unique } from './support/ui';
 
-const VISIBLE = /Visible to the requester\. Do not include supplier names, amounts or the recommendation\./;
+const VISIBLE = /Visible to the requester\. Do not include supplier names, amounts, budget figures or the recommendation\./;
 const badge = (page: Page) => page.locator('.badge').first();
 
 /** Through the API: a request submitted by the Employee, quoted and forwarded by Procurement to `assignee`. */

@@ -156,6 +156,7 @@ export function twoLevelRequest(level: 1 | 2, overrides: Partial<StaffRequestDet
   const second = { id: secondManager.id, name: secondManager.name };
   return {
     ...request,
+    budget: requestBudget({ reserved_amount: '12000.00', available_amount: '48000.00' }),
     quotations: [request.quotations[0], { ...request.quotations[1], total_amount: '12000.00' }],
     approval: { levels: 2, current_level: level, threshold: { amount: '10000.00', currency: 'EUR' }, second_manager: second },
     history: [
@@ -263,7 +264,7 @@ export function budget(overrides: Partial<Budget> = {}): Budget {
 }
 
 /** The same budget as a staff request detail shows it (contract §3.2). */
-function requestBudget(overrides: Partial<Budget> = {}): StaffRequestDetail['budget'] {
+export function requestBudget(overrides: Partial<Budget> = {}): StaffRequestDetail['budget'] {
   const { id, department, year, currency, amount, reserved_amount, approved_amount, available_amount } = budget(overrides);
   return { id, department, year, currency, amount, reserved_amount, approved_amount, available_amount };
 }

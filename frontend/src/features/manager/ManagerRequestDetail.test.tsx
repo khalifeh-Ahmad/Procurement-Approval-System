@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { StaffRequestDetail } from '@/lib/api/types';
-import { decided, pendingRequest, secondManager, staffRequest, twoLevelRequest } from '@/test/fixtures';
+import { decided, pendingRequest, requestBudget, secondManager, staffRequest, twoLevelRequest } from '@/test/fixtures';
 import { navigationMock, resetNavigation } from '@/test/navigation';
 import { ManagerRequestDetail } from './ManagerRequestDetail';
 
@@ -13,7 +13,7 @@ vi.mock('@/lib/api/endpoints', () => ({
   api: { getStaffRequest: vi.fn(), approve: vi.fn(), reject: vi.fn() },
 }));
 
-const VISIBLE = /Visible to the requester\. Do not include supplier names, amounts or the recommendation\./;
+const VISIBLE = /Visible to the requester\. Do not include supplier names, amounts, budget figures or the recommendation\./;
 const otherManager = { id: 4, name: 'Other Manager', email: 'other@procurement.test', role: 'MANAGER' as const };
 
 const approveForm = () => screen.getByRole('form', { name: 'Approve' });
@@ -417,6 +417,61 @@ describe('ManagerRequestDetail', () => {
       expect(notice).toHaveTextContent('Too expensive');
       expect(recommendation()).toHaveTextContent('Waiting for Third Manager (forwarded to Dev Manager Two)');
       expect(api.reject).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('budget', () => {
+    const panel = () => screen.getByRole('region', { name: 'Budget' });
+    const reserved = (amount: string) => `EUR ${amount} is reserved for this request and already taken off the available amount.`;
+    const FINAL = 'Approving keeps it as an approved commitment. Rejecting releases it.';
+
+    it.each([
+      ['one level', pendingRequest(), `${reserved('2,950.00')} ${FINAL}`],
+      [
+        'level 1 of 2',
+        twoLevelRequest(1),
+        `${reserved('12,000.00')} Approving keeps the reservation and passes the request on. Rejecting releases it.`,
+      ],
+      ['level 2 of 2', twoLevelRequest(2), `${reserved('12,000.00')} ${FINAL}`],
+      ['a Manager who may not decide', pendingRequest({ allowed_actions: [] }), reserved('2,950.00')],
+      [
+        'approved',
+        decided(pendingRequest(), 'APPROVED', null),
+        'EUR 2,950.00 is approved for this request and already taken off the available amount.',
+      ],
+      [
+        'rejected',
+        decided(pendingRequest(), 'REJECTED', 'No'),
+        'EUR 2,950.00 was released when this request was rejected. The figures no longer include it.',
+      ],
+    ])('says what this request has to do with the figures: %s', async (_, request, sentence) => {
+      await renderPending(request);
+
+      expect(within(panel()).getByText(sentence)).toBeInTheDocument(); // the whole paragraph
+      expect(document.body).not.toHaveTextContent(/spent/i);
+    });
+
+    it('shows the figures as the API sends them, before the decision', async () => {
+      await renderPending(
+        pendingRequest({
+          budget: requestBudget({ reserved_amount: '7500.00', approved_amount: '30000.00', available_amount: '22500.00' }),
+        }),
+      );
+
+      expect(within(panel()).getByText('Operations · 2027 · EUR')).toBeInTheDocument();
+      expect(within(panel()).getByText('EUR 22,500.00').parentElement).toHaveTextContent('EUR 22,500.00 available');
+      expect(within(panel()).getByText('Allocated').nextElementSibling).toHaveTextContent('EUR 60,000.00');
+      expect(within(panel()).getByText('Reserved').nextElementSibling).toHaveTextContent('EUR 7,500.00');
+      expect(within(panel()).getByText('Approved').nextElementSibling).toHaveTextContent('EUR 30,000.00');
+      expect(panel().nextElementSibling).toBe(screen.getByRole('region', { name: 'Your decision' }));
+    });
+
+    it('says that an older request is not part of any budget', async () => {
+      await renderPending(pendingRequest({ budget: null }));
+
+      expect(panel()).toHaveTextContent(
+        /^BudgetThis request was forwarded before budgets were used, so it is not part of any budget\.$/,
+      );
     });
   });
 

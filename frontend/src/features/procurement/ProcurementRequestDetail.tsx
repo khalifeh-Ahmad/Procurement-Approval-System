@@ -1,16 +1,19 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { StatusBadge } from '@/components/StatusBadge';
 import { ApiError } from '@/lib/api/client';
+import { api } from '@/lib/api/endpoints';
+import type { StaffRequestDetail } from '@/lib/api/types';
 import { formatDateTime } from '@/lib/labels';
 import { DecisionPanel } from '@/features/requests/DecisionPanel';
 import { ItemsTable } from '@/features/requests/ItemsTable';
 import { AssignmentPanel } from './Assignment';
 import { ForwardForm, ForwardingSummary } from './Forwarding';
 import { Quotations } from './Quotations';
+import { BudgetPanel } from '@/features/staff/BudgetPanel';
 import { StaffHistory } from '@/features/staff/StaffHistory';
 import { useStaffRequest } from '@/features/staff/useStaffRequest';
 
@@ -19,6 +22,12 @@ export function ProcurementRequestDetail({ id }: { id: number }) {
   // The last 409/404 from a quotation change or a forward. Nothing was stored; the latest
   // request is fetched behind it so the user can review what changed and decide again.
   const [stale, setStale] = useState<unknown>(null);
+  // What the page shows when an answer arrives, which may be newer than when it was asked for.
+  const onScreen = useRef<StaffRequestDetail | null>(null);
+
+  useEffect(() => {
+    onScreen.current = state.status === 'ready' ? state.request : null;
+  }, [state]);
 
   if (state.status === 'loading') {
     return (
@@ -47,6 +56,19 @@ export function ProcurementRequestDetail({ id }: { id: number }) {
   function showStale(error: unknown) {
     setStale(error);
     refresh();
+  }
+
+  /**
+   * After a forward the budget refused: the latest figures, behind the form and what was entered in it. If the
+   * quotations or the status differ from the screen, it stays as it is: the next forward gets the API's 409, so
+   * the user reviews the change first. If the load fails, the refusal has already said what is available.
+   */
+  async function loadLatestFigures() {
+    try {
+      const latest = await api.getStaffRequest(id);
+      const shown = onScreen.current;
+      if (latest.quotation_revision === shown?.quotation_revision && latest.status === shown.status) replace(latest);
+    } catch {}
   }
 
   return (
@@ -98,6 +120,8 @@ export function ProcurementRequestDetail({ id }: { id: number }) {
             onStale={showStale}
           />
 
+          <BudgetPanel request={request} />
+
           {request.forwarding ? (
             <ForwardingSummary request={request} />
           ) : request.allowed_actions.includes('forward') ? (
@@ -107,6 +131,7 @@ export function ProcurementRequestDetail({ id }: { id: number }) {
                 setStale(null);
                 replace(updated);
               }}
+              onBudgetRefused={loadLatestFigures}
               onStale={showStale}
             />
           ) : (

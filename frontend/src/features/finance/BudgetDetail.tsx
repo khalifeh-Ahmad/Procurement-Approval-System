@@ -9,7 +9,7 @@ import { ApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { BudgetChange, BudgetDetail as Budget } from '@/lib/api/types';
 import { formatDateTime } from '@/lib/labels';
-import { FiguresNote, FocusedNotice, money, useFocusAfterRefusal } from './budgetParts';
+import { BudgetFigures, FocusedNotice, money, useFocusAfterRefusal } from './budgetParts';
 
 type LoadState = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ready'; budget: Budget };
 
@@ -116,24 +116,7 @@ function Figures({ budget }: { budget: Budget }) {
   return (
     <section className="card stack" aria-labelledby="figures-heading">
       <h2 id="figures-heading">Figures</h2>
-      <p className="hero">
-        <strong>{money(budget.currency, budget.available_amount)}</strong> available
-      </p>
-      <dl className="value-rows">
-        <div>
-          <dt>Allocated</dt>
-          <dd>{money(budget.currency, budget.amount)}</dd>
-        </div>
-        <div>
-          <dt>Reserved</dt>
-          <dd>{money(budget.currency, budget.reserved_amount)}</dd>
-        </div>
-        <div>
-          <dt>Approved</dt>
-          <dd>{money(budget.currency, budget.approved_amount)}</dd>
-        </div>
-      </dl>
-      <FiguresNote />
+      <BudgetFigures budget={budget} />
     </section>
   );
 }

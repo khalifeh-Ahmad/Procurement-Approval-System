@@ -1,10 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { StaffRequestDetail } from '@/lib/api/types';
-import { quotation, staffRequest, supplier, twoLevelRequest } from '@/test/fixtures';
+import { quotation, requestBudget, staffRequest, supplier, twoLevelRequest } from '@/test/fixtures';
 import { navigationMock, resetNavigation } from '@/test/navigation';
 import { ProcurementRequestDetail } from './ProcurementRequestDetail';
 
@@ -322,7 +322,149 @@ describe('ProcurementRequestDetail', () => {
     expect(within(forwardForm()).getByLabelText('Recommendation reason')).toHaveValue('Lowest price');
     expect(within(forwardForm()).getByLabelText('Manager who decides')).toHaveDisplayValue('Dev Manager');
     expect(api.forward).toHaveBeenCalledTimes(1);
-    expect(api.getStaffRequest).toHaveBeenCalledTimes(1);
+    expect(api.getStaffRequest).toHaveBeenCalledTimes(2); // the latest figures, behind the form
+  });
+
+  describe('budget', () => {
+    const MARK = 'Over available budget';
+    const REASON = 'EUR 2950.00 is more than the EUR 1000.00 available to Operations in 2027.';
+    const panel = () => screen.getByRole('region', { name: 'Budget' });
+    const tight = (overrides: Partial<StaffRequestDetail> = {}) =>
+      staffRequest({
+        quotation_revision: 2,
+        budget: requestBudget({ reserved_amount: '59000.00', available_amount: '1000.00' }),
+        quotations: [supplierA, supplierB].map((q) => ({ ...q, fits_budget_if_selected: false })),
+        ...overrides,
+      });
+
+    it('shows the figures and what forwarding will do, between the quotations and the form', async () => {
+      vi.mocked(api.getStaffRequest).mockResolvedValue(quoted);
+      render(<ProcurementRequestDetail id={42} />);
+
+      const budget = within(await screen.findByRole('region', { name: 'Budget' }));
+      expect(budget.getByText('Operations · 2027 · EUR')).toBeInTheDocument();
+      expect(
+        budget.getByText('Forwarding reserves the whole amount of the selected quotation in this budget.'),
+      ).toBeInTheDocument();
+      expect(budget.getByText('EUR 60,000.00', { selector: 'strong' }).parentElement).toHaveTextContent(
+        'EUR 60,000.00 available',
+      );
+      expect(panel().previousElementSibling).toBe(screen.getByRole('region', { name: 'Quotations' }));
+      expect(panel().nextElementSibling).toContainElement(forwardForm());
+      expect(screen.queryByText(MARK)).not.toBeInTheDocument();
+      expect(document.body).not.toHaveTextContent(/spent/i);
+    });
+
+    it('without a budget says who must create one, and marks no quotation', async () => {
+      vi.mocked(api.getStaffRequest).mockResolvedValue(tight({ budget: null }));
+      render(<ProcurementRequestDetail id={42} />);
+
+      expect(await screen.findByRole('region', { name: 'Budget' })).toHaveTextContent(
+        /^BudgetOperations has no EUR budget for the current year\. Finance must create one before this request can be forwarded\.$/,
+      );
+      expect(screen.queryByText(MARK)).not.toBeInTheDocument();
+    });
+
+    it('after forwarding says what is reserved for the request, without offering a decision', async () => {
+      vi.mocked(api.getStaffRequest).mockResolvedValue(forwardedFrom(quoted));
+      render(<ProcurementRequestDetail id={42} />);
+
+      const budget = await screen.findByRole('region', { name: 'Budget' });
+      expect(within(budget).getByText('EUR 2,950.00 is reserved for this request and already taken off the available amount.')).toBeInTheDocument();
+      expect(budget.nextElementSibling).toBe(screen.getByRole('region', { name: 'Forwarded to the Manager' }));
+    });
+
+    it('marks a quotation that does not fit in the table and in the choice, which stays selectable', async () => {
+      vi.mocked(api.getStaffRequest).mockResolvedValue(
+        staffRequest({ quotation_revision: 2, quotations: [{ ...supplierA, fits_budget_if_selected: false }, supplierB] }),
+      );
+      render(<ProcurementRequestDetail id={42} />);
+
+      expect(await screen.findByRole('cell', { name: `Supplier A ${MARK}` })).toBeInTheDocument();
+      expect(screen.getByRole('cell', { name: 'Supplier B' })).toBeInTheDocument();
+      expect(screen.getByRole('radio', { name: 'Supplier B — 2950.00 EUR' })).toBeInTheDocument();
+      const choice = screen.getByRole('radio', { name: `Supplier A — 3100.00 EUR ${MARK}` });
+      await userEvent.click(choice);
+      expect(choice).toBeChecked();
+      expect(within(forwardForm()).getByRole('button', { name: 'Forward to Manager' })).toBeEnabled();
+    });
+
+    /** Fills in the form, then forwards; the API refuses because of the budget. */
+    async function forwardRefused() {
+      vi.mocked(api.forward).mockRejectedValue(
+        new ApiError(422, 'BUDGET_EXCEEDED', 'The selected quotation is more than the available budget.', {
+          selected_quotation_id: [REASON],
+        }),
+      );
+      render(<ProcurementRequestDetail id={42} />);
+      await userEvent.click(await screen.findByRole('radio', { name: /Supplier B/ }));
+      await userEvent.type(within(forwardForm()).getByLabelText('Recommendation reason'), 'Lowest price');
+      await within(forwardForm()).findByRole('option', { name: 'Dev Manager' });
+      await userEvent.selectOptions(within(forwardForm()).getByLabelText('Manager who decides'), 'Dev Manager');
+      await userEvent.click(within(forwardForm()).getByRole('button', { name: 'Forward to Manager' }));
+      await within(forwardForm()).findByRole('alert');
+    }
+
+    function expectEverythingKept() {
+      expect(within(forwardForm()).getByRole('alert')).toHaveTextContent(REASON);
+      expect(within(forwardForm()).getByRole('radio', { name: /Supplier B/ })).toBeChecked();
+      expect(within(forwardForm()).getByLabelText('Recommendation reason')).toHaveValue('Lowest price');
+      expect(within(forwardForm()).getByLabelText('Manager who decides')).toHaveDisplayValue('Dev Manager');
+      expect(screen.queryByText('This request has changed')).not.toBeInTheDocument();
+      expect(api.forward).toHaveBeenCalledTimes(1);
+      expect(api.getStaffRequest).toHaveBeenCalledTimes(2);
+    }
+
+    it('a refused forward loads the latest figures and marks behind the form', async () => {
+      vi.mocked(api.getStaffRequest).mockResolvedValueOnce(quoted).mockResolvedValueOnce(tight());
+      await forwardRefused();
+
+      await waitFor(() => expect(panel()).toHaveTextContent('EUR 1,000.00 available'));
+      expect(screen.getAllByText(MARK)).toHaveLength(4); // both quotations, in the table and in the form
+      expectEverythingKept();
+    });
+
+    it('keeps the screen and everything entered if the latest figures cannot be loaded', async () => {
+      vi.mocked(api.getStaffRequest)
+        .mockResolvedValueOnce(quoted)
+        .mockRejectedValueOnce(new ApiError(500, 'SERVER_ERROR', 'Something went wrong on the server.'));
+      await forwardRefused();
+
+      await waitFor(() => expect(api.getStaffRequest).toHaveBeenCalledTimes(2));
+      expect(panel()).toHaveTextContent('EUR 60,000.00 available');
+      expect(screen.queryByText('Something went wrong on the server.')).not.toBeInTheDocument();
+      expectEverythingKept();
+    });
+
+    it.each([
+      ['the quotations changed', tight({ quotation_revision: 3 })],
+      ['someone else forwarded it', { ...forwardedFrom(quoted), budget: tight().budget }],
+    ])('leaves the screen as it is if meanwhile %s', async (_, latest) => {
+      vi.mocked(api.getStaffRequest).mockResolvedValueOnce(quoted).mockResolvedValueOnce(latest);
+      await forwardRefused();
+
+      await waitFor(() => expect(api.getStaffRequest).toHaveBeenCalledTimes(2));
+      await act(async () => {}); // the answer has arrived
+      expect(revision()).toHaveTextContent('Quotation revision 2');
+      expect(panel()).toHaveTextContent('EUR 60,000.00 available');
+      expectEverythingKept();
+    });
+
+    it('an answer older than the screen does not bring back the older quotations', async () => {
+      let load!: (request: StaffRequestDetail) => void;
+      vi.mocked(api.getStaffRequest)
+        .mockResolvedValueOnce(quoted)
+        .mockReturnValueOnce(new Promise((resolve) => (load = resolve)));
+      await forwardRefused();
+      vi.mocked(api.deleteQuotation).mockResolvedValue(staffRequest({ quotation_revision: 3, quotations: [supplierB] }));
+      await userEvent.click(screen.getByRole('button', { name: 'Delete the quotation from Supplier A' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Confirm delete' }));
+      await waitFor(() => expect(revision()).toHaveTextContent('Quotation revision 3'));
+
+      await act(async () => load(tight()));
+      expect(revision()).toHaveTextContent('Quotation revision 3');
+      expect(screen.queryByRole('cell', { name: /Supplier A/ })).not.toBeInTheDocument();
+    });
   });
 
   describe('forwarding with two approvals', () => {

@@ -52,6 +52,7 @@ Source of truth together with MVP requirements (revision 2) and the conceptual d
 | 2.5 | `forward` has two new refusals, both 422 on `errors.selected_quotation_id` and after every existing check: `NO_BUDGET` and `BUDGET_EXCEEDED` (§4). **A budget must exist before anything can be forwarded.** |
 | 2.5 | The staff detail gains `budget`, `fits_budget_if_selected` on each quotation, and `forwarding_snapshot.budget` (§3.2, §3.3). List rows, the Overview, the Finance endpoints and every Employee response are unchanged. |
 | 2.5 | Requests forwarded before v2.5 stay outside budget control: `budget` is `null` and their decisions change no budget. Database backstops in §7. |
+| 2.5 | Managers see budget figures while they write a note the Employee reads, so the warning beside that field also names budget figures (§5.1). |
 
 ## Conventions
 
@@ -871,7 +872,8 @@ the Employee must be able to read why the request was approved or rejected. The 
 classify the text, and will not (§8.13). The future frontend must therefore:
 
 1. On the approve and reject forms, state next to the field, before submission, that the requester will see this text.
-   Wording to the effect of "Visible to the requester. Do not include supplier names, amounts or the recommendation."
+   Wording to the effect of "Visible to the requester. Do not include supplier names, amounts, budget figures or the
+   recommendation."
 2. Not present the comment or reason as an internal or staff-only note anywhere (no "private note" label, no lock icon).
 3. Show the note to the Employee as plain text exactly as returned (escaped, not rendered as HTML or Markdown), and not
    hide or truncate it.
