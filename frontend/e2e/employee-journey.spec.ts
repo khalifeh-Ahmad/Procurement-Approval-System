@@ -100,10 +100,11 @@ test('Employee sees the Manager’s rejection reason as plain text in the decisi
       recommendation_reason: 'Only offer',
       expected_quotation_revision: quoted.data.quotation_revision,
       assigned_manager_id: await managerId(procurement, managerNames.manager),
+      second_manager_id: null,
     });
     const forwarded = await employee.call('GET', `/api/requests/${id}`);
     expect(forwarded.data.status).toBe('PENDING_APPROVAL');
-    await manager.call('POST', `/api/requests/${id}/reject`, { reason });
+    await manager.call('POST', `/api/requests/${id}/reject`, { reason, expected_approval_level: 1 });
 
     await page.goto(`/requests/${id}`);
     await logIn(page, accounts.employee);

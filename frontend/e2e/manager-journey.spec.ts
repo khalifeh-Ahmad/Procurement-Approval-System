@@ -29,6 +29,7 @@ async function arrangePending(title: string, assignee: string = managerNames.man
       recommendation_reason: 'Only offer, in stock.',
       expected_quotation_revision: quoted.data.quotation_revision,
       assigned_manager_id: await managerId(procurement, assignee),
+      second_manager_id: null,
     });
     return id;
   } finally {
@@ -89,7 +90,7 @@ test('Employee submits → Procurement forwards → Manager rejects → Employee
   await openRequests(page);
   await expect(page).toHaveURL(/\/manager\/requests$/);
   await expect(page.getByLabel('Status')).toHaveValue('PENDING_APPROVAL');
-  await expect(page.getByLabel('Manager', { exact: true })).toHaveValue('me');
+  await expect(page.getByLabel('Manager', { exact: true })).toHaveValue('actionable');
   await page.getByRole('link', { name: new RegExp(title) }).click();
   await expect(page).toHaveURL(new RegExp(`/manager/requests/${id}$`));
 
@@ -167,7 +168,7 @@ test('Stale screen: another Manager decides first; the page shows their decision
   // Meanwhile, another Manager session rejects the request.
   const other = await ApiSession.login(accounts.manager);
   try {
-    await other.call('POST', `/api/requests/${id}/reject`, { reason: 'Headsets are covered by IT.' });
+    await other.call('POST', `/api/requests/${id}/reject`, { reason: 'Headsets are covered by IT.', expected_approval_level: 1 });
   } finally {
     await other.dispose();
   }
@@ -221,7 +222,7 @@ test('Two Managers: only the assigned one decides; Procurement reassigns; the re
   // 1. The other Manager does not have it in their inbox, but can read it, without decision forms.
   await page.goto('/manager/requests');
   await logIn(page, accounts.manager2);
-  await expect(page.getByLabel('Manager', { exact: true })).toHaveValue('me');
+  await expect(page.getByLabel('Manager', { exact: true })).toHaveValue('actionable');
   await expect(page.getByRole('list', { name: 'Requests' }).or(page.locator('.empty'))).toBeVisible();
   await expect(page.getByRole('link', { name: new RegExp(title) })).toHaveCount(0);
   await page.getByLabel('Manager', { exact: true }).selectOption({ label: 'Any Manager' });
@@ -232,7 +233,7 @@ test('Two Managers: only the assigned one decides; Procurement reassigns; the re
   // The API, not the screen, is what refuses.
   const other = await ApiSession.login(accounts.manager2);
   try {
-    await expect(other.call('POST', `/api/requests/${id}/approve`, { comment: null })).rejects.toThrow(/→ 403.*NOT_ASSIGNED_MANAGER/);
+    await expect(other.call('POST', `/api/requests/${id}/approve`, { comment: null, expected_approval_level: 1 })).rejects.toThrow(/→ 403.*NOT_ASSIGNED_MANAGER/);
   } finally {
     await other.dispose();
   }
@@ -247,6 +248,7 @@ test('Two Managers: only the assigned one decides; Procurement reassigns; the re
   const procurement = await ApiSession.login(accounts.procurement);
   try {
     await procurement.call('POST', `/api/requests/${id}/assignment`, {
+      level: 1,
       assigned_manager_id: await managerId(procurement, managerNames.manager2),
       expected_assigned_manager_id: await managerId(procurement, managerNames.manager),
       reason: 'Dev Manager on leave until Monday.',

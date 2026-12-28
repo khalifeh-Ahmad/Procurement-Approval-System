@@ -10,10 +10,11 @@ export const accounts = {
   procurement: 'procurement@procurement.test',
   manager: 'manager@procurement.test',
   manager2: 'manager2@procurement.test',
+  manager3: 'manager3@procurement.test', // E2eThirdManagerSeeder: exists only in this suite's database
 };
 
-/** DevUserSeeder names of the two Managers. */
-export const managerNames = { manager: 'Dev Manager', manager2: 'Dev Manager Two' };
+/** The Managers' names, as seeded. */
+export const managerNames = { manager: 'Dev Manager', manager2: 'Dev Manager Two', manager3: 'Dev Manager Three' };
 
 export class ApiSession {
   private constructor(private readonly ctx: APIRequestContext) {}
@@ -55,3 +56,74 @@ export async function managerId(procurement: ApiSession, name: string): Promise<
   if (!found) throw new Error(`No Manager named ${name}`);
   return found.id;
 }
+
+/** Logs in, runs `work`, and always ends the session. */
+export async function as<T>(email: string, work: (session: ApiSession) => Promise<T>): Promise<T> {
+  const session = await ApiSession.login(email);
+  try {
+    return await work(session);
+  } finally {
+    await session.dispose();
+  }
+}
+
+/** A submitted EUR request with one quotation per amount, each from its own supplier. */
+export async function arrangeQuoted(title: string, amounts: string[], supplier: string): Promise<number> {
+  const id: number = await as(accounts.employee, async (employee) => {
+    const created = await employee.call('POST', '/api/requests', {
+      title,
+      justification: 'The old one no longer works.',
+      currency: 'EUR',
+      items: [{ description: 'Projector', quantity: 2 }],
+    });
+    await employee.call('POST', `/api/requests/${created.data.id}/submit`);
+    return created.data.id;
+  });
+  await as(accounts.procurement, async (procurement) => {
+    for (const amount of amounts) await addQuotation(procurement, id, `${supplier} ${amount}`, amount);
+  });
+  return id;
+}
+
+export async function addQuotation(procurement: ApiSession, id: number, supplierName: string, amount: string) {
+  const supplier = await procurement.call('POST', '/api/suppliers', { name: supplierName });
+  await procurement.call('POST', `/api/requests/${id}/quotations`, {
+    supplier_id: supplier.data.id,
+    total_amount: amount,
+    currency: 'EUR',
+  });
+}
+
+/** Forwards the request's first quotation to Dev Manager, then Dev Manager Two. */
+export const forwardToTwo = (id: number) =>
+  as(accounts.procurement, async (procurement) => {
+    const { quotations, quotation_revision } = (await procurement.call('GET', `/api/requests/${id}`)).data;
+    await procurement.call('POST', `/api/requests/${id}/forward`, {
+      selected_quotation_id: quotations[0].id,
+      recommendation_reason: 'Best warranty.',
+      expected_quotation_revision: quotation_revision,
+      assigned_manager_id: await managerId(procurement, managerNames.manager),
+      second_manager_id: await managerId(procurement, managerNames.manager2),
+    });
+  });
+
+export const approveLevel1 = (id: number, comment: string | null = null) =>
+  as(accounts.manager, (manager) => manager.call('POST', `/api/requests/${id}/approve`, { comment, expected_approval_level: 1 }));
+
+/**
+ * Rejects everything waiting for this Manager. The test database accumulates requests and the Overview
+ * lists only the longest waiting ones, so a new request is on it only if nothing older is.
+ */
+export const clearInbox = (email: string) =>
+  as(email, async (manager) => {
+    for (;;) {
+      const rows = (await manager.call('GET', '/api/requests?actionable_for=me')).data;
+      if (rows.length === 0) return;
+      for (const row of rows) {
+        await manager.call('POST', `/api/requests/${row.id}/reject`, {
+          reason: 'Cleared by the browser tests.',
+          expected_approval_level: row.approval.current_level,
+        });
+      }
+    }
+  });
