@@ -54,14 +54,27 @@ SHOW GRANTS FOR 'procurement_test'@'localhost';
 -- expect exactly: USAGE ON *.*  and  ALL PRIVILEGES ON `procurement\_test`.*
 ```
 
-### Safe commands (from `backend/`)
+### Commands (from `backend/`)
+
+**Guarded: they refuse any database but `procurement_test`.**
 
 | Purpose | Command |
 |---|---|
 | Run the suite | `php artisan test` (or `vendor/bin/phpunit`) |
+| API for the browser tests: migrate, seed and serve | `php artisan e2e:serve --env=testing` (started by `npm run test:e2e`; rarely run by hand) |
 | Reset the test database | `php artisan migrate:fresh --env=testing` |
-| Test database migration status | `php artisan migrate:status --env=testing` |
+
+**Manual: they use whatever database the loaded settings name, and check nothing.**
+
+| Purpose | Command |
+|---|---|
 | Apply new migrations to development (non-destructive) | `php artisan migrate` |
+| Seed the development accounts | `php artisan db:seed` |
+| Serve the development API | `php artisan serve --host=localhost --port=8000` |
+| Test database migration status (read-only) | `php artisan migrate:status --env=testing` |
+
+Do not add `--env=testing` to `migrate`, `db:seed` or `serve`: it does not make them guarded, and without a correct
+`.env.testing` they use the development database. The guarded commands do all three for the test database.
 
 ### What fails closed
 
@@ -76,10 +89,15 @@ SHOW GRANTS FOR 'procurement_test'@'localhost';
    `procurement_test` as `procurement_test`, so `--database=` cannot pick another target. They print
    "This command is prohibited from running in this environment." and exit 1.
 4. `npm run test:e2e` starts its API with `php artisan e2e:serve --env=testing` (`routes/console.php`). It runs the
-   same live check as the tests (point 2) before it migrates, seeds and serves, all on that one connection. If
-   `.env.testing` is missing, Laravel falls back to `.env`, the development settings; the command then refuses and
-   exits 1. A plain `php artisan migrate` or `db:seed` with `--env=testing` has no such check.
-5. MySQL itself: the test account has no privileges outside `procurement_test`.
+   same live check as the tests (point 2) before it migrates and seeds, on that one connection. If `.env.testing` is
+   missing, Laravel falls back to `.env`, the development settings; the command then refuses and exits 1.
+   It also refuses a cached development config: run `php artisan config:clear`.
+5. The API it serves keeps that connection for as long as it runs. PHP's server boots Laravel again on every request,
+   so the checked settings are fixed in its process environment, where no `.env` file can replace them, and its
+   config cache path is one that cannot exist, so `php artisan config:cache` or `optimize` in this folder does not
+   reach it. `npm run test:e2e` asks the running API for its live `DATABASE()` and `CURRENT_USER()` before the first
+   test and after the last (`GET /api/testing/database`, a route that exists only in the testing environment).
+6. MySQL itself: the test account has no privileges outside `procurement_test`.
 
 Consequence: the development database cannot be reset through Artisan. To reset it deliberately, drop and
 recreate `procurement` as a MySQL administrator, then run `php artisan migrate --seed`.
@@ -92,7 +110,7 @@ recreate `procurement` as a MySQL administrator, then run `php artisan migrate -
 |---|---|
 | Install from the lockfile | `composer install` |
 | Formatting | `vendor/bin/pint --test` (drop `--test` to fix) |
-| Migrations | `php artisan migrate --env=testing` (optional; the tests migrate `procurement_test` themselves) |
+| Migrations | Not needed: the tests migrate `procurement_test` themselves |
 | Test suite | `php artisan test` |
 
 ## Development accounts

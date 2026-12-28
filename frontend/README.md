@@ -73,7 +73,8 @@ and the backend; run them locally before merging a change to any journey.
 
 - the API with `php artisan e2e:serve --env=testing` on `localhost:8101`, which first applies a non-destructive
   `migrate` and `db:seed` to `procurement_test` — never the development database: if `backend/.env.testing` is
-  missing or points anywhere else, it refuses before it writes, and no test runs;
+  missing or points anywhere else, it refuses before it writes, and no test runs. The API keeps that database for the
+  whole run, and is asked for it before the first test and after the last (`e2e/support/database.ts`);
 - this app built into `.next-e2e/` and served on `localhost:3101`.
 
 The test API uses `CACHE_STORE=array`, as PHPUnit does, so the login throttle (5 per minute per account)
