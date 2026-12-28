@@ -10,7 +10,7 @@ import {
   managerId,
   managerNames,
 } from './support/api';
-import { logIn, openRequests, unique } from './support/ui';
+import { logIn, logOut, openAs, openRequests, recordPosts, unique } from './support/ui';
 
 // Requests at or above the demo threshold (10000.00): two different Managers approve, in order.
 
@@ -21,28 +21,6 @@ const decisionForms = (page: Page) => page.getByRole('form', { name: /Approve|Re
 const forwardForm = (page: Page) => page.getByRole('form', { name: 'Forward to the Manager' });
 const refusedNotice = (page: Page) => page.getByRole('alert').filter({ hasText: 'Your decision was not recorded' });
 const row = (page: Page, title: string) => page.getByRole('link', { name: new RegExp(title) });
-
-async function logOut(page: Page) {
-  await page.getByRole('button', { name: 'Log out' }).click();
-  await expect(page).toHaveURL(/\/login$/);
-}
-
-/** Opens a page as this user; the page is left logged out by the previous step. */
-async function openAs(page: Page, email: string, path: string) {
-  await page.goto(path);
-  await logIn(page, email);
-  await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible();
-}
-
-/** Bodies of the POSTs the browser sends to a request's `action` from now on, oldest first. */
-function recordPosts(page: Page, action: RegExp): { path: string; body: Record<string, unknown> }[] {
-  const posts: { path: string; body: Record<string, unknown> }[] = [];
-  page.on('request', (r) => {
-    const { pathname } = new URL(r.url());
-    if (r.method() === 'POST' && action.test(pathname)) posts.push({ path: pathname, body: r.postDataJSON() });
-  });
-  return posts;
-}
 
 /** Opens the request as the Employee; neither the page nor the response behind it names anything staff-only. */
 async function employeeSees(page: Page, id: number, supplier: string) {
