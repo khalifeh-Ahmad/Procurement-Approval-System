@@ -1,6 +1,6 @@
 # Procurement & Approval System — Laravel API
 
-Slice 1: session auth, Employee drafts and submission. Slice 2: Procurement suppliers and quotations on SUBMITTED requests. Slice 3: forwarding to the Manager. Slice 4: Manager approve/reject (one decision level). Slice 8: one responsible Manager per forwarded request (chosen when forwarding, reassigned only by Procurement, audited). Slice 10: two approvals, by two different Managers, when the selected amount reaches a demo threshold. Slice 11 (in progress): every Employee has a department, copied to the request at submission; Finance maintains one budget per department, year and currency; forwarding reserves the selected amount in it, a rejection releases it and the final approval keeps it as approved. See `../docs/api-contract.md`.
+Slice 1: session auth, Employee drafts and submission. Slice 2: Procurement suppliers and quotations on SUBMITTED requests. Slice 3: forwarding to the Manager. Slice 4: Manager approve/reject (one decision level). Slice 8: one responsible Manager per forwarded request (chosen when forwarding, reassigned only by Procurement, audited). Slice 10: two approvals, by two different Managers, when the selected amount reaches a demo threshold. Slice 11: every Employee has a department, copied to the request at submission; Finance maintains one budget per department, year and currency; forwarding reserves the selected amount in it, a rejection releases it and the final approval keeps it as approved. See `../docs/api-contract.md`.
 
 ## Local setup
 

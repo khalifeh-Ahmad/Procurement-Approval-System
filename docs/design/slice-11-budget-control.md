@@ -1,6 +1,6 @@
 # Slice 11 design: budget control for purchase requests
 
-Status: **decisions confirmed on 2026-12-28; slices 1 to 4 implemented (contract v2.3 to v2.5), slices 5 and 6 not started**. Builds on contract v2.2. `docs/api-contract.md` is the
+Status: **decisions confirmed on 2026-12-28; all six slices implemented (contract v2.3 to v2.5)**. Builds on contract v2.2. `docs/api-contract.md` is the
 source of truth for whatever has shipped.
 
 ## 1. Confirmed decisions
@@ -211,7 +211,7 @@ role today, also get a role list, so Finance receives 403 `FORBIDDEN_ROLE` every
 |---|---|
 | Finance: Budgets (new) | List by year with allocated, reserved, approved, available; create; change amount with a reason; change history |
 | Procurement: request | Budget panel by the forwarding form; quotations that do not fit are marked. On `BUDGET_EXCEEDED` the figures reload and typed text stays |
-| Manager: request | Read-only panel: "EUR 8,400.00 is reserved for this request. Approving keeps it as an approved commitment. Rejecting releases it." At level 1 of 2: "Approving keeps the reservation and passes the request on." |
+| Manager: request | Read-only panel: "EUR 8,400.00 is reserved for this request and already taken off the available amount. Approving keeps it as an approved commitment. Rejecting releases it." At level 1 of 2: "Approving keeps the reservation and passes the request on." |
 | Employee | None |
 
 Managers now see budget figures while writing a note the Employee reads word for word. The warning beside that field must
@@ -273,6 +273,14 @@ Settled while building slice 4:
   rolled back.
 - The FORWARDED snapshot stores the budget's id, department (id and name) and year, not its figures.
 - The migration that adds `budget_id` refuses to roll back once a request has a budget.
+
+Settled while building slices 5 and 6:
+
+- A quotation that does not fit is marked, but can still be chosen and forwarded: the figures on screen may be old, and only
+  the API decides.
+- After a budget refusal the latest figures are shown only if the quotation revision and the status are still those on screen.
+  Otherwise the next forward gets the usual 409, so nobody forwards quotations they have not reviewed.
+- The browser journey sets the budget to what is already used plus EUR 12,500.00, and raises it again afterwards.
 
 ## 10. Alternatives not chosen
 
