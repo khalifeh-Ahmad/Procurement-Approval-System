@@ -73,6 +73,7 @@ class ForwardTest extends TestCase
             'recommendation_reason' => 'Lowest price, 5-day delivery',
             'expected_quotation_revision' => 2,
             'assigned_manager_id' => $this->manager->id,
+            'second_manager_id' => null,
         ], $overrides);
     }
 
@@ -135,8 +136,12 @@ class ForwardTest extends TestCase
                 'recommendation_reason' => 'Lowest price, 5-day delivery',
                 'quotation_revision' => 2,
                 'assigned_manager' => ['id' => $this->manager->id, 'name' => $this->manager->name],
+                'approval_levels' => 1,
+                'approval_threshold' => '10000.00',
+                'second_manager' => null,
             ],
             'assignment' => null,
+            'approval_level' => null,
         ], $history[2]);
 
         $row = $this->request->fresh();

@@ -75,7 +75,7 @@ class DecisionLockTest extends TestCase
         DB::statement('SET SESSION innodb_lock_wait_timeout = 1');
 
         try {
-            app(DecideRequest::class)->handle($this->request, $this->manager, RequestStatus::Approved, 'OK');
+            app(DecideRequest::class)->handle($this->request, $this->manager, RequestStatus::Approved, 'OK', 1);
             $this->fail('The decision did not wait for the row lock.');
         } catch (QueryException $e) {
             $this->assertSame(1205, $e->errorInfo[1], 'Lock wait timeout on the request row');
@@ -91,7 +91,7 @@ class DecisionLockTest extends TestCase
         }
 
         // Once the lock is free, the same decision succeeds.
-        app(DecideRequest::class)->handle($this->request, $this->manager, RequestStatus::Approved, 'OK');
+        app(DecideRequest::class)->handle($this->request, $this->manager, RequestStatus::Approved, 'OK', 1);
         $this->assertSame('APPROVED', $this->holder->table('purchase_requests')->where('id', $this->request->id)->value('status'));
     }
 
@@ -112,7 +112,7 @@ class DecisionLockTest extends TestCase
         $this->assertSame(RequestStatus::PendingApproval, $this->request->status);
 
         try {
-            app(DecideRequest::class)->handle($this->request, $this->manager, RequestStatus::Rejected, 'Second');
+            app(DecideRequest::class)->handle($this->request, $this->manager, RequestStatus::Rejected, 'Second', 1);
             $this->fail('The competing decision was accepted.');
         } catch (RequestStateConflict $e) {
             $this->assertSame('ALREADY_DECIDED', $e->errorCode);

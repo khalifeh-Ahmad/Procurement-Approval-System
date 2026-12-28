@@ -168,11 +168,12 @@ class OverviewTest extends TestCase
             'currency' => 'EUR',
             'selected_amount' => $values['selected_amount'],
             'waiting_since' => $values['waiting_since'],
+            'approval_level' => $values['approval_level'],
         ];
 
         $waiting = [
-            'Procurement' => [$this->procurement, [$item($submitted, ['status' => 'SUBMITTED', 'selected_amount' => null, 'waiting_since' => '2026-12-03T10:15:30Z'])]],
-            'assigned Manager' => [$this->managerA, [$item($pending, ['status' => 'PENDING_APPROVAL', 'selected_amount' => '3100.00', 'waiting_since' => '2026-12-02T13:05:40Z'])]],
+            'Procurement' => [$this->procurement, [$item($submitted, ['status' => 'SUBMITTED', 'selected_amount' => null, 'waiting_since' => '2026-12-03T10:15:30Z', 'approval_level' => null])]],
+            'assigned Manager' => [$this->managerA, [$item($pending, ['status' => 'PENDING_APPROVAL', 'selected_amount' => '3100.00', 'waiting_since' => '2026-12-02T13:05:40Z', 'approval_level' => 1])]],
             'other Manager' => [$this->managerB, []],
         ];
 
@@ -446,6 +447,7 @@ class OverviewTest extends TestCase
 
         $this->travelTo('2026-12-18 09:00:00');
         $this->actingAs($this->procurement)->postJson("/api/requests/{$request->id}/assignment", [
+            'level' => 1,
             'assigned_manager_id' => $this->managerB->id,
             'expected_assigned_manager_id' => $this->managerA->id,
             'reason' => 'On leave',
@@ -456,12 +458,12 @@ class OverviewTest extends TestCase
         $this->assertSame($before, $this->overview($this->managerB)['needs_action']);
     }
 
-    // --- Two-level approval (schema only so far) ----------------------------------------------------
+    // --- Two-level approval -------------------------------------------------------------------------
 
     public function test_a_first_approval_of_a_two_level_request_is_not_an_approval(): void
     {
         $request = $this->pendingSince('2026-12-02 09:00:00', $this->managerA);
-        // The workflow does not exist yet, nor does its AuditEvent case: only the database knows it.
+        // Written directly, at chosen times: these are the figures' tests, not the workflow's.
         DB::table('purchase_requests')->where('id', $request->id)->update([
             'approval_levels' => 2, 'current_approval_level' => 2, 'approval_threshold' => '1000.00', 'second_manager_id' => $this->managerB->id,
         ]);

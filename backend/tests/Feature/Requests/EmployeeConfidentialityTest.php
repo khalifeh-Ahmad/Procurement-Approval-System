@@ -23,6 +23,8 @@ class EmployeeConfidentialityTest extends TestCase
         'total_amount', 'amount', 'selected_quotation_id', 'recommendation_reason', 'forwarding',
         'forwarding_snapshot', 'restricted_details', 'owner', 'owner_id', 'actor', 'actor_id',
         'assigned_manager', 'assigned_manager_id', 'previous_manager', 'previous_manager_id', 'assignment', 'reason',
+        'approval', 'approval_policy', 'approval_level', 'approval_levels', 'approval_levels_if_selected',
+        'current_level', 'current_approval_level', 'threshold', 'approval_threshold', 'second_manager', 'second_manager_id',
     ];
 
     public function test_employee_detail_has_exactly_the_allowed_keys(): void
@@ -120,7 +122,7 @@ class EmployeeConfidentialityTest extends TestCase
         ])->assertCreated()->json('data.quotations.0.id');
         $this->actingAs($procurement)->postJson("/api/requests/{$request->id}/forward", [
             'selected_quotation_id' => $id, 'recommendation_reason' => 'Secret recommendation text', 'expected_quotation_revision' => 1,
-            'assigned_manager_id' => $this->manager()->id,
+            'assigned_manager_id' => $this->manager()->id, 'second_manager_id' => null,
         ])->assertOk();
 
         DB::flushQueryLog();
@@ -165,10 +167,10 @@ class EmployeeConfidentialityTest extends TestCase
         $request = $this->requestIn(RequestStatus::PendingApproval, $owner);
 
         $this->actingAs($procurement)->postJson("/api/requests/{$request->id}/assignment", [
-            'assigned_manager_id' => $alpha->id, 'expected_assigned_manager_id' => null, 'reason' => 'Secret first reason',
+            'level' => 1, 'assigned_manager_id' => $alpha->id, 'expected_assigned_manager_id' => null, 'reason' => 'Secret first reason',
         ])->assertOk();
         $this->actingAs($procurement)->postJson("/api/requests/{$request->id}/assignment", [
-            'assigned_manager_id' => $beta->id, 'expected_assigned_manager_id' => $alpha->id, 'reason' => 'Secret leave reason',
+            'level' => 1, 'assigned_manager_id' => $beta->id, 'expected_assigned_manager_id' => $alpha->id, 'reason' => 'Secret leave reason',
         ])->assertOk();
 
         DB::flushQueryLog();
@@ -178,7 +180,7 @@ class EmployeeConfidentialityTest extends TestCase
         $queries = implode("\n", array_column(DB::getQueryLog(), 'query'));
         DB::disableQueryLog();
 
-        $this->actingAs($beta)->postJson("/api/requests/{$request->id}/approve", ['comment' => 'Fine'])->assertOk();
+        $this->actingAs($beta)->postJson("/api/requests/{$request->id}/approve", ['comment' => 'Fine', 'expected_approval_level' => 1])->assertOk();
         $decided = $this->actingAs($owner)->getJson("/api/requests/{$request->id}")->assertOk();
 
         $generic = fn ($at) => ['event' => 'MANAGER_ASSIGNMENT_CHANGED', 'from_status' => 'PENDING_APPROVAL', 'to_status' => 'PENDING_APPROVAL', 'actor_role' => 'PROCUREMENT', 'occurred_at' => $at, 'note' => null];

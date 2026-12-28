@@ -74,7 +74,7 @@ class AssignmentLockTest extends TestCase
     private function reassign(?int $expected, User $to): PurchaseRequest
     {
         return app(AssignManager::class)->handle($this->request, $this->procurement, [
-            'assigned_manager_id' => $to->id, 'expected_assigned_manager_id' => $expected, 'reason' => 'On leave',
+            'level' => 1, 'assigned_manager_id' => $to->id, 'expected_assigned_manager_id' => $expected, 'reason' => 'On leave',
         ]);
     }
 
@@ -130,7 +130,7 @@ class AssignmentLockTest extends TestCase
         $this->assertSame($this->managerA->id, $this->request->assigned_manager_id);
 
         try {
-            app(DecideRequest::class)->handle($this->request, $this->managerA, RequestStatus::Approved, 'OK');
+            app(DecideRequest::class)->handle($this->request, $this->managerA, RequestStatus::Approved, 'OK', 1);
             $this->fail('The previous Manager decided.');
         } catch (ApiException $e) {
             $this->assertSame(403, $e->status);
@@ -140,7 +140,7 @@ class AssignmentLockTest extends TestCase
         $this->assertSame($before, $this->snapshot(), 'Nothing stored');
 
         // The new Manager may decide.
-        app(DecideRequest::class)->handle($this->request, $this->managerB, RequestStatus::Approved, 'OK');
+        app(DecideRequest::class)->handle($this->request, $this->managerB, RequestStatus::Approved, 'OK', 1);
         $this->assertSame('APPROVED', $this->holder->table('purchase_requests')->where('id', $this->request->id)->value('status'));
     }
 

@@ -12,8 +12,8 @@ use Tests\TestCase;
 
 /**
  * The approval-level constraints on their own. Rows are written with the query builder, bypassing
- * the actions, so only the database can refuse them. The two-level workflow does not exist yet: these
- * shapes are what it will be allowed to write.
+ * the actions, so only the database can refuse them: these shapes are what the two-level
+ * workflow is allowed to write.
  *
  * purchase_requests_approval_state, audit_entries_approval_level_shape, the widened
  * audit_entries_decision_shape and audit_entries_step_shape, and UNIQUE(purchase_request_id,

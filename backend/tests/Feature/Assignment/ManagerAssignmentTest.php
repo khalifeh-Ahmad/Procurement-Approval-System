@@ -13,7 +13,7 @@ use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /**
- * v2: one responsible Manager per forwarded request.
+ * v2: one responsible Manager per forwarded request, here with one approval level throughout.
  *   - Procurement chooses the Manager when forwarding (any MANAGER user).
  *   - Every Manager sees every non-draft request; only the assigned one may decide (403
  *     NOT_ASSIGNED_MANAGER, after the state checks).
@@ -65,7 +65,7 @@ class ManagerAssignmentTest extends TestCase
             'recommendation_reason' => 'Only offer',
             'expected_quotation_revision' => 1,
             'assigned_manager_id' => $managerId,
-        ], fn ($value) => $value !== null));
+        ], fn ($value) => $value !== null) + ['second_manager_id' => null]);
     }
 
     private function pendingFor(User $manager): PurchaseRequest
@@ -75,16 +75,17 @@ class ManagerAssignmentTest extends TestCase
         return $request->fresh();
     }
 
+    /** At level 1, the only level of these requests. */
     private function assign(PurchaseRequest $request, array $body, ?User $as = null): TestResponse
     {
-        return $this->actingAs($as ?? $this->procurement)->postJson("/api/requests/{$request->id}/assignment", $body);
+        return $this->actingAs($as ?? $this->procurement)->postJson("/api/requests/{$request->id}/assignment", $body + ['level' => 1]);
     }
 
     private function decide(PurchaseRequest $request, User $manager, string $decision = 'approve'): TestResponse
     {
         return $this->actingAs($manager)->postJson(
             "/api/requests/{$request->id}/$decision",
-            $decision === 'approve' ? ['comment' => 'OK'] : ['reason' => 'No budget'],
+            ($decision === 'approve' ? ['comment' => 'OK'] : ['reason' => 'No budget']) + ['expected_approval_level' => 1],
         );
     }
 
@@ -111,7 +112,7 @@ class ManagerAssignmentTest extends TestCase
         foreach ($cases as $case => [$value, $message]) {
             $response = $this->forwardTo(null, $request);
             $before = $this->stored($request);
-            $body = ['selected_quotation_id' => $request->quotations()->value('id'), 'recommendation_reason' => 'Only offer', 'expected_quotation_revision' => 1];
+            $body = ['selected_quotation_id' => $request->quotations()->value('id'), 'recommendation_reason' => 'Only offer', 'expected_quotation_revision' => 1, 'second_manager_id' => null];
             if ($value !== null) {
                 $body['assigned_manager_id'] = $value;
             }
@@ -238,6 +239,7 @@ class ManagerAssignmentTest extends TestCase
                 'assigned_manager' => ['id' => $this->managerA->id, 'name' => 'Manager Alpha'],
                 'reason' => 'Legacy request: Alpha owns this budget',
             ],
+            'approval_level' => 1,
         ], $response->json('data.history.0'));
 
         $this->decide($legacy, $this->managerA)->assertOk()->assertJsonPath('data.status', 'APPROVED');

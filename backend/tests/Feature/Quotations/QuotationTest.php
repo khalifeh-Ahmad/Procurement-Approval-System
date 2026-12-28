@@ -103,7 +103,7 @@ class QuotationTest extends TestCase
             ->assertJsonPath('data.allowed_actions', ['add_quotation', 'update_quotation', 'delete_quotation', 'forward']);
 
         $quotation = $response->json('data.quotations.0');
-        $this->assertSame(['id', 'supplier_id', 'supplier_name', 'total_amount', 'currency', 'updated_at'], array_keys($quotation));
+        $this->assertSame(['id', 'supplier_id', 'supplier_name', 'total_amount', 'currency', 'approval_levels_if_selected', 'updated_at'], array_keys($quotation));
         $this->assertSame($this->supplierA->id, $quotation['supplier_id']);
         $this->assertSame('Supplier A', $quotation['supplier_name']);
         $this->assertSame('3100.50', $quotation['total_amount'], 'Money is a two-decimal string');
