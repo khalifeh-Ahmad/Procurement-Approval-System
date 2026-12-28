@@ -7,6 +7,7 @@ Slice 1: session auth, Employee drafts and submission. Slice 2: Procurement supp
 Requirements: PHP 8.4.1+, Composer, MySQL 8.0.16+ (CHECK constraints are relied on).
 
 ```bash
+composer install
 cp .env.example .env          # set DB_* for your MySQL
 php artisan key:generate
 php artisan migrate --seed    # seeds dev-only users (local/testing environments only)
@@ -34,8 +35,14 @@ CREATE DATABASE procurement_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_c
 CREATE USER 'procurement_test'@'localhost' IDENTIFIED BY '<a random local password>';
 -- `\_` makes the underscore literal (unescaped, `_` is a wildcard in grants).
 GRANT ALL PRIVILEGES ON `procurement\_test`.* TO 'procurement_test'@'localhost';
--- The development account should not reach the test database either:
-REVOKE ALL PRIVILEGES ON `procurement_test`.* FROM 'procurement'@'%';
+```
+
+The development account should not reach the test database either. An account granted only `procurement.*` does not.
+If `SHOW GRANTS` for yours lists `procurement_test`, revoke that grant, with the account's own host and the database
+name exactly as listed:
+
+```sql
+REVOKE ALL PRIVILEGES ON `procurement_test`.* FROM 'procurement'@'localhost';
 ```
 
 Then create `backend/.env.testing` (gitignored): a copy of `.env` with
