@@ -32,11 +32,26 @@ Artisan::command('e2e:serve {--port=8101}', function () {
         }
     }
 
-    // --no-reload hands the settings checked above (they are in $_ENV) to the server process. That process
-    // gets no --env, and still reads a file for what is missing: name the environment, and leave no
-    // DB_URL to be found in .env, since it would replace the database and account.
-    $_ENV['APP_ENV'] = 'testing';
-    $_ENV['DB_URL'] = '';
+    // The server process boots Laravel again on every request, so the connection checked above is fixed in
+    // its environment (--no-reload passes $_ENV on), which wins over every .env file. A cached config would
+    // win over that, whoever writes one during the run: look for it where no file can ever exist. The same for
+    // cached routes: development ones lack /api/testing/database, which the browser tests ask.
+    $checked = config('database.connections.'.config('database.default'));
+    foreach ([
+        'APP_ENV' => 'testing',
+        'APP_CONFIG_CACHE' => '/dev/null/config.php',
+        'APP_ROUTES_CACHE' => '/dev/null/routes.php',
+        'DB_CONNECTION' => config('database.default'),
+        'DB_URL' => '',
+        'DB_HOST' => $checked['host'],
+        'DB_PORT' => $checked['port'],
+        'DB_SOCKET' => $checked['unix_socket'],
+        'DB_DATABASE' => $checked['database'],
+        'DB_USERNAME' => $checked['username'],
+        'DB_PASSWORD' => $checked['password'],
+    ] as $name => $value) {
+        $_ENV[$name] = (string) $value;
+    }
 
     return $this->call('serve', ['--host' => 'localhost', '--port' => $this->option('port'), '--no-reload' => true]);
 })->purpose('Migrate, seed and serve the isolated test database for the browser tests');

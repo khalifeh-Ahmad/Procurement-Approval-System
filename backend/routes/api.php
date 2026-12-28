@@ -10,6 +10,7 @@ use App\Http\Controllers\OverviewController;
 use App\Http\Controllers\PurchaseRequestController;
 use App\Http\Controllers\QuotationController;
 use App\Http\Controllers\SupplierController;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/login', [SessionController::class, 'store'])->middleware('throttle:login');
@@ -62,3 +63,9 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/requests/{purchaseRequest}/reject', [DecisionController::class, 'reject']);
     });
 });
+
+// Which database this process is really on, asked by the browser tests before and after a run
+// (frontend/e2e/support/database.ts). Exists only in the testing environment.
+if (app()->environment('testing')) {
+    Route::get('/testing/database', fn () => (array) DB::selectOne('select database() as `database`, current_user() as account'));
+}
