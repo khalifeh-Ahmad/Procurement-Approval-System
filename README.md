@@ -116,7 +116,9 @@ same guard. See [Testing in the backend README](backend/README.md#testing).
 
 ## Run it locally
 
-You need PHP 8.4.1+, Composer, MySQL 8.0.16+ and Node.js 24.15+ (or 22.22.2+).
+**With Docker**, you need nothing else installed: follow [`docker/README.md`](docker/README.md). It uses its own MySQL server.
+
+**Without Docker**, you need PHP 8.4.1+, Composer, MySQL 8.0.16+ and Node.js 24.15+ (or 22.22.2+).
 
 **1. Database.** As a MySQL administrator:
 
@@ -194,4 +196,5 @@ cancelling a request or sending it back, and deployment configuration.
 | [API contract](docs/api-contract.md) | Endpoints, error codes, rules and a changelog of every contract decision |
 | [Backend README](backend/README.md) | Setup, test database isolation, development accounts, where things live |
 | [Frontend README](frontend/README.md) | Setup, how conflicts and errors are shown, what a deployment would need |
+| [Docker Compose](docker/README.md) | Running everything in containers: first run, daily commands, tests, and what it does not prove |
 | [Lessons](docs/lessons/README.md) (Arabic) | Design rationale for the early stages, up to one-level approval. Where they differ, the contract is current |
