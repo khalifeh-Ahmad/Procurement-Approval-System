@@ -11,8 +11,12 @@
   with its quotations and Procurement's recommendation, approve with an optional comment or reject with a
   required reason, and the final decision read-only.
 - Manager assignment (slice 8): Procurement chooses the responsible Manager when forwarding, and can assign or
-  change it later with an internal reason. Managers start on the requests assigned to them; they can read every
-  request, but only the assigned Manager is offered approve/reject. The requester sees only "Approver changed".
+  change it later with an internal reason. Managers can read every request, but only the assigned Manager is
+  offered approve/reject. The requester sees only "Approver changed".
+- Two-level approval (slice 10): when the chosen quotation reaches the threshold (a demo policy, set in the API),
+  Procurement chooses two different Managers when forwarding, and can change either until that level has approved.
+  The first approval passes the request on, the second is final, and a rejection at either level is final. The
+  Manager list starts on "Awaiting my decision"; the requester sees "First approval" with its comment.
 
 The API is the Laravel app in `../backend`; its contract is `../docs/api-contract.md`.
 
@@ -67,8 +71,9 @@ and the backend; run them locally before merging a change to any journey.
 (`../backend/README.md`, Testing: `procurement_test` and `backend/.env.testing`). First time only:
 `npx playwright install chromium`. Playwright then starts its own servers and never reuses running ones:
 
-- the API with `php artisan serve --env=testing` on `localhost:8101`, after a non-destructive
-  `migrate` and `db:seed` of `procurement_test` — never the development database;
+- the API with `php artisan e2e:serve --env=testing` on `localhost:8101`, which first applies a non-destructive
+  `migrate` and `db:seed` to `procurement_test` — never the development database: if `backend/.env.testing` is
+  missing or points anywhere else, it refuses before it writes, and no test runs;
 - this app built into `.next-e2e/` and served on `localhost:3101`.
 
 The test API uses `CACHE_STORE=array`, as PHPUnit does, so the login throttle (5 per minute per account)
@@ -117,6 +122,9 @@ suite rebuilds it.
   tabular figures, so amounts are right-aligned. The photo, `public/sage-leaves.webp`, is "A close up of a plant"
   by Susie Burleson, from Unsplash (https://unsplash.com/photos/lY5hrd1enZw, Unsplash License). Text contrast
   depends on the scrim over it: recheck it if the photo is replaced.
+- **One or two approvals.** The API says how many approvals a quotation would need (`approval_levels_if_selected`)
+  and which policy applies (`approval_policy`); the browser never compares amounts. The second Manager is asked for
+  only when two are needed, and is dropped when a quotation that needs one is chosen instead.
 - **Quotation revision and forwarding.** Every quotation add/edit/delete raises the request's
   `quotation_revision`. Forwarding sends the revision on screen as `expected_quotation_revision`. If it is no
   longer current (409 `QUOTATIONS_CHANGED`), or any other 409 or a 404 hits a quotation change or forward,
@@ -130,11 +138,19 @@ suite rebuilds it.
   the screen says the decision was not recorded, loads the latest request, and shows its actual status and
   decision, with the text the Manager typed so it is not lost. It never resends, and never tries the other
   decision instead.
+- **Approval level.** Approve/reject send the level on screen as `expected_approval_level`. If level 1 was approved
+  meanwhile (409 `APPROVAL_LEVEL_CHANGED`), the status is still "Pending approval", so the screen waits for the
+  reloaded request before it says who approved and who decides now. The typed text is kept, and nothing is resent.
+- **Manager list.** "Awaiting my decision" (`actionable_for=me`, `?assigned=actionable`) is the default when the URL
+  names no filter. Choosing another status, or "All", switches to "Assigned to me (any level)" (`approver=me`,
+  `?assigned=approver`), which also lists requests this Manager already decided at either level. "Assigned to me"
+  (`assigned_to=me`) is level 1 only; a link that names only a status still means that.
 - **Reassigned while open.** If Procurement gave the request to another Manager while the page was open, the
   decision is refused (403 `NOT_ASSIGNED_MANAGER`). The screen handles it like a stale screen: it says who decides
   now, keeps the typed text, and never resends.
-- **Changing the Manager.** The assignment form sends the Manager the screen shows as
-  `expected_assigned_manager_id`. If someone changed it meanwhile (409 `ASSIGNMENT_CHANGED`), the latest request
+- **Changing the Manager.** The assignment form sends the `level`, and the Manager the screen shows for that level as
+  `expected_assigned_manager_id`. With two levels there is one form per level, and neither offers the other
+  level's Manager. If someone changed it meanwhile (409 `ASSIGNMENT_CHANGED`), the latest request
   is loaded and the user chooses again.
 
 ## Production domains (required for login to work)
