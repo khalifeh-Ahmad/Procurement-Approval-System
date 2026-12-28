@@ -1,0 +1,19 @@
+# Settings and passwords stay on this computer; the container gets its own from compose.yaml.
+.env*
+/auth.json
+/storage/*.key
+
+# Built inside the image, for its own platform.
+/vendor
+/node_modules
+
+# A cached config would replace the container's settings.
+/bootstrap/cache/*.php
+
+/storage/logs/*.log
+/storage/framework/cache/data/*
+/storage/framework/sessions/*
+/storage/framework/testing/*
+/storage/framework/views/*
+/.phpunit*
+**/.DS_Store

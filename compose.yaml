@@ -1,0 +1,95 @@
+# Local development only: the API, the frontend and MySQL. How to use it: docker/README.md.
+# Nothing here migrates or seeds, and no container is given your backend/.env files. The DOCKER_ names differ from
+# Laravel's on purpose: run from backend/, Compose reads backend/.env too, and prefers it.
+name: procurement-system
+
+services:
+  db:
+    image: mysql:8.4 # as in CI
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DOCKER_MYSQL_ROOT_PASSWORD:?see docker/README.md, First run}
+      MYSQL_DATABASE: procurement
+      MYSQL_USER: procurement # the image grants it this database only
+      MYSQL_PASSWORD: ${DOCKER_DB_PASSWORD:?see docker/README.md, First run}
+      DB_TEST_PASSWORD: ${DOCKER_DB_TEST_PASSWORD:?see docker/README.md, First run}
+    volumes:
+      - db-data:/var/lib/mysql
+      # Creates procurement_test and its restricted account, once, when the volume is empty.
+      - ./docker/mysql:/docker-entrypoint-initdb.d:ro
+    # No published port, so it cannot be mistaken for a MySQL server on this computer.
+    healthcheck:
+      # Over TCP: the image's temporary server, while it initialises, listens only on the socket.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  api:
+    build: ./backend
+    init: true
+    env_file: backend/.env.example # the documented defaults: localhost origins, cookies, drivers
+    environment:
+      APP_KEY: ${DOCKER_APP_KEY:?see docker/README.md, First run}
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_PASSWORD: ${DOCKER_DB_PASSWORD:?see docker/README.md, First run}
+      LOG_CHANNEL: stderr
+    # --no-reload passes these settings on to the server process. Code changes still apply at once.
+    command: php artisan serve --host=0.0.0.0 --port=8000 --no-reload
+    ports:
+      # This computer only: debug mode, and accounts with a known password. Both of its addresses, because `localhost`
+      # is ::1 first: an API started without Docker would answer there, on its own database. Now Docker refuses to start.
+      - "127.0.0.1:8000:8000"
+      - "[::1]:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8000/up"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    develop:
+      watch: # with `docker compose up --watch`
+        - { action: rebuild, path: ./backend/composer.lock }
+        - { action: sync, path: ./backend, target: /app }
+
+  web:
+    build: ./frontend
+    init: true
+    environment:
+      # Used by the browser, not by this container: the API's address on this computer.
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+    ports:
+      - "127.0.0.1:3000:3000"
+      - "[::1]:3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    develop:
+      watch:
+        - { action: rebuild, path: ./frontend/package-lock.json }
+        - { action: sync, path: ./frontend, target: /app }
+
+  # The PHPUnit suite, only on request: docker compose run --rm --build test
+  # Only the test account's password is here, and only the settings CI has: phpunit.xml sets the rest.
+  test:
+    profiles: [test]
+    build: ./backend
+    init: true
+    environment:
+      APP_ENV: testing
+      APP_KEY: ${DOCKER_APP_KEY:?see docker/README.md, First run}
+      DB_CONNECTION: mysql
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_DATABASE: procurement_test
+      DB_USERNAME: procurement_test
+      DB_PASSWORD: ${DOCKER_DB_TEST_PASSWORD:?see docker/README.md, First run}
+    command: php artisan test
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:
