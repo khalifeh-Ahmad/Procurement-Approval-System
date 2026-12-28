@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
-import { decided, pendingRequest, staffRequest } from '@/test/fixtures';
+import type { StaffRequestDetail } from '@/lib/api/types';
+import { decided, pendingRequest, secondManager, staffRequest, twoLevelRequest } from '@/test/fixtures';
 import { navigationMock, resetNavigation } from '@/test/navigation';
 import { ManagerRequestDetail } from './ManagerRequestDetail';
 
@@ -68,7 +69,7 @@ describe('ManagerRequestDetail', () => {
 
     await userEvent.click(within(approveForm()).getByRole('button', { name: 'Approve' }));
 
-    expect(api.approve).toHaveBeenCalledWith(42, { comment: null });
+    expect(api.approve).toHaveBeenCalledWith(42, { comment: null, expected_approval_level: 1 });
     const decision = await screen.findByRole('region', { name: 'Approved' });
     expect(decision).toHaveTextContent('Decided by Dev Manager');
     expect(decision).toHaveTextContent('No comment was given.');
@@ -86,7 +87,7 @@ describe('ManagerRequestDetail', () => {
     await userEvent.type(within(approveForm()).getByLabelText('Comment (optional)'), 'OK for Q4');
     await userEvent.click(within(approveForm()).getByRole('button', { name: 'Approve' }));
 
-    expect(api.approve).toHaveBeenCalledWith(42, { comment: 'OK for Q4' });
+    expect(api.approve).toHaveBeenCalledWith(42, { comment: 'OK for Q4', expected_approval_level: 1 });
     const decision = await screen.findByRole('region', { name: 'Approved' });
     expect(within(decision).getByTestId('decision-note')).toHaveTextContent('OK for Q4');
     expect(decision).toHaveTextContent('The requester sees this text.');
@@ -100,7 +101,7 @@ describe('ManagerRequestDetail', () => {
     await userEvent.type(within(rejectForm()).getByLabelText('Reason for rejecting'), 'Over budget this quarter');
     await userEvent.click(within(rejectForm()).getByRole('button', { name: 'Reject' }));
 
-    expect(api.reject).toHaveBeenCalledWith(42, { reason: 'Over budget this quarter' });
+    expect(api.reject).toHaveBeenCalledWith(42, { reason: 'Over budget this quarter', expected_approval_level: 1 });
     const decision = await screen.findByRole('region', { name: 'Rejected' });
     expect(within(decision).getByTestId('decision-note')).toHaveTextContent('Over budget this quarter');
     expect(screen.getByText('Rejected', { selector: '.badge' })).toBeInTheDocument();
@@ -118,7 +119,7 @@ describe('ManagerRequestDetail', () => {
     await userEvent.click(within(rejectForm()).getByRole('button', { name: 'Reject' }));
 
     // Sent as typed: the API decides that whitespace is blank.
-    expect(api.reject).toHaveBeenCalledWith(42, { reason: '   ' });
+    expect(api.reject).toHaveBeenCalledWith(42, { reason: '   ', expected_approval_level: 1 });
     const field = within(rejectForm()).getByLabelText('Reason for rejecting');
     await waitFor(() => expect(field).toHaveAttribute('aria-invalid', 'true'));
     expect(field).toHaveAccessibleDescription(/The reason field is required\./);
@@ -250,6 +251,164 @@ describe('ManagerRequestDetail', () => {
     expect(api.getStaffRequest).toHaveBeenCalledTimes(2);
     expect(api.approve).toHaveBeenCalledTimes(1);
     expect(api.reject).not.toHaveBeenCalled();
+  });
+
+  it('assigned back to this Manager before the reload: offers empty forms again and sends nothing itself', async () => {
+    const request = pendingRequest();
+    await renderPending(request);
+    vi.mocked(api.approve).mockRejectedValue(
+      new ApiError(403, 'NOT_ASSIGNED_MANAGER', 'Only the Manager assigned to this request can decide it.'),
+    );
+    vi.mocked(api.getStaffRequest).mockResolvedValue({ ...request });
+
+    await userEvent.type(within(rejectForm()).getByLabelText('Reason for rejecting'), 'Not sure');
+    await userEvent.type(within(approveForm()).getByLabelText('Comment (optional)'), 'Fine by me');
+    await userEvent.click(within(approveForm()).getByRole('button', { name: 'Approve' }));
+
+    const notice = await screen.findByRole('alert');
+    await waitFor(() => expect(notice).toHaveTextContent('The request still awaits your decision.'));
+    expect(notice).toHaveTextContent('Fine by me');
+    expect(within(approveForm()).getByLabelText('Comment (optional)')).toHaveValue('');
+    expect(within(rejectForm()).getByLabelText('Reason for rejecting')).toHaveValue('');
+    expect(api.approve).toHaveBeenCalledTimes(1);
+  });
+
+  describe('two approvals', () => {
+    const recommendation = () => screen.getByRole('region', { name: 'Procurement recommendation' });
+    const atLevel2 = (overrides: Partial<StaffRequestDetail> = {}) => twoLevelRequest(2, { allowed_actions: [], ...overrides });
+
+    it('level 1 of 2: says what approving and rejecting do, then confirms the first approval', async () => {
+      await renderPending(twoLevelRequest(1));
+      expect(recommendation()).toHaveTextContent('Two, for 10000.00 EUR or more (demo policy)');
+      expect(recommendation()).toHaveTextContent(/Level 1\s*Waiting for Dev Manager\s*Level 2\s*Next: Dev Manager Two/);
+      const forms = screen.getByRole('region', { name: 'Your decision' });
+      expect(forms).toHaveTextContent(
+        'This is approval 1 of 2. Approving passes the request to Dev Manager Two for the final approval; rejecting is final.',
+      );
+      expect(within(approveForm()).getByLabelText('Comment (optional)')).toHaveAccessibleDescription(VISIBLE);
+      expect(within(rejectForm()).getByLabelText('Reason for rejecting')).toHaveAccessibleDescription(VISIBLE);
+      vi.mocked(api.approve).mockResolvedValue(atLevel2());
+
+      await userEvent.type(within(approveForm()).getByLabelText('Comment (optional)'), 'Needed this quarter');
+      await userEvent.click(within(approveForm()).getByRole('button', { name: 'Approve (first of two)' }));
+
+      expect(api.approve).toHaveBeenCalledWith(42, { comment: 'Needed this quarter', expected_approval_level: 1 });
+      const confirmation = await screen.findByRole('status');
+      expect(confirmation).toHaveTextContent('Your approval was recorded');
+      expect(confirmation).toHaveTextContent('The request now awaits Dev Manager Two, who gives the final approval.');
+      expect(confirmation).toHaveFocus();
+      expect(screen.queryByRole('form', { name: /Approve|Reject/ })).not.toBeInTheDocument();
+      expect(screen.getByText('Pending approval', { selector: '.badge' })).toBeInTheDocument();
+      expect(recommendation()).toHaveTextContent(/Level 1\s*Approved by Dev Manager\s*Level 2\s*Waiting for Dev Manager Two/);
+      const history = screen.getByRole('region', { name: 'History' });
+      expect(history).toHaveTextContent(/First approval\s*by Dev Manager \(Manager\) · level 1/);
+      expect(history).toHaveTextContent('Needed this quarter');
+    });
+
+    it('level 1 of 2: a rejection is final', async () => {
+      const request = twoLevelRequest(1);
+      await renderPending(request);
+      vi.mocked(api.reject).mockResolvedValue(decided(request, 'REJECTED', 'Over budget'));
+
+      await userEvent.type(within(rejectForm()).getByLabelText('Reason for rejecting'), 'Over budget');
+      await userEvent.click(within(rejectForm()).getByRole('button', { name: 'Reject' }));
+
+      expect(api.reject).toHaveBeenCalledWith(42, { reason: 'Over budget', expected_approval_level: 1 });
+      expect(await screen.findByRole('region', { name: 'Rejected' })).toHaveTextContent('Decided by Dev Manager');
+      expect(recommendation()).toHaveTextContent(/Level 1\s*Rejected by Dev Manager\s*Level 2\s*Not reached/);
+    });
+
+    it.each([
+      ['approve', 'APPROVED', 'Approved'],
+      ['reject', 'REJECTED', 'Rejected'],
+    ] as const)('level 2 of 2: %s sends level 2 and is final', async (action, outcome, label) => {
+      const request = twoLevelRequest(2);
+      await renderPending(request);
+      expect(screen.getByRole('region', { name: 'Your decision' })).toHaveTextContent('This is approval 2 of 2, the final approval.');
+      vi.mocked(api[action]).mockResolvedValue(decided(request, outcome, 'Noted', secondManager));
+
+      if (action === 'approve') {
+        await userEvent.type(within(approveForm()).getByLabelText('Comment (optional)'), 'Noted');
+        await userEvent.click(within(approveForm()).getByRole('button', { name: 'Approve (final approval)' }));
+        expect(api.approve).toHaveBeenCalledWith(42, { comment: 'Noted', expected_approval_level: 2 });
+      } else {
+        await userEvent.type(within(rejectForm()).getByLabelText('Reason for rejecting'), 'Noted');
+        await userEvent.click(within(rejectForm()).getByRole('button', { name: 'Reject' }));
+        expect(api.reject).toHaveBeenCalledWith(42, { reason: 'Noted', expected_approval_level: 2 });
+      }
+
+      expect(await screen.findByRole('region', { name: label })).toHaveTextContent('Decided by Dev Manager Two');
+      expect(screen.queryByText('Your approval was recorded')).not.toBeInTheDocument();
+      expect(recommendation()).toHaveTextContent(new RegExp(`Level 1\\s*Approved by Dev Manager\\s*Level 2\\s*${label} by Dev Manager Two`));
+    });
+
+    it('names the Manager of the current level to a Manager who cannot decide now', async () => {
+      await renderPending(twoLevelRequest(1, { allowed_actions: [] }));
+      expect(
+        screen.getByText('Approval 1 of 2 is assigned to Dev Manager. Only they can approve or reject this request now.'),
+      ).toBeInTheDocument();
+    });
+
+    it('names the level-2 Manager once level 1 has approved', async () => {
+      await renderPending(atLevel2());
+      expect(
+        screen.getByText('Approval 2 of 2 is assigned to Dev Manager Two. Only they can approve or reject this request now.'),
+      ).toBeInTheDocument();
+    });
+
+    it('stale level: waits for the latest request, says what happened, keeps the text, never resends', async () => {
+      await renderPending(twoLevelRequest(1));
+      vi.mocked(api.approve).mockRejectedValue(
+        new ApiError(409, 'APPROVAL_LEVEL_CHANGED', 'This request has moved to another approval level; review it before continuing.', {}, {
+          current_status: 'PENDING_APPROVAL',
+          current_approval_level: 2,
+        }),
+      );
+      let load!: (request: StaffRequestDetail) => void;
+      vi.mocked(api.getStaffRequest).mockReturnValue(new Promise((resolve) => (load = resolve)));
+
+      await userEvent.type(within(approveForm()).getByLabelText('Comment (optional)'), 'Fine by me');
+      await userEvent.click(within(approveForm()).getByRole('button', { name: 'Approve (first of two)' }));
+
+      // The status on screen already matches the refusal; the level does not yet.
+      const notice = await screen.findByRole('alert');
+      expect(notice).toHaveTextContent('Loading the latest version of the request…');
+      expect(notice).not.toHaveTextContent('Level 1 was already approved');
+
+      load(atLevel2());
+      await waitFor(() =>
+        expect(notice).toHaveTextContent('Level 1 was already approved by Dev Manager. The request now awaits Dev Manager Two.'),
+      );
+      expect(notice).toHaveTextContent('Your comment was not saved:');
+      expect(notice).toHaveTextContent('Fine by me');
+      expect(screen.queryByText('Your approval was recorded')).not.toBeInTheDocument();
+      expect(screen.queryByRole('form', { name: /Approve|Reject/ })).not.toBeInTheDocument();
+      expect(api.getStaffRequest).toHaveBeenCalledTimes(2);
+      expect(api.approve).toHaveBeenCalledTimes(1);
+      expect(api.reject).not.toHaveBeenCalled();
+    });
+
+    it('level 2 reassigned while open: names the new level-2 Manager, not the level-1 one', async () => {
+      const request = twoLevelRequest(2);
+      await renderPending(request);
+      vi.mocked(api.reject).mockRejectedValue(
+        new ApiError(403, 'NOT_ASSIGNED_MANAGER', 'Only the Manager assigned to this request can decide it.'),
+      );
+      vi.mocked(api.getStaffRequest).mockResolvedValue(
+        atLevel2({ approval: { ...request.approval!, second_manager: { id: 5, name: 'Third Manager' } } }),
+      );
+
+      await userEvent.type(within(rejectForm()).getByLabelText('Reason for rejecting'), 'Too expensive');
+      await userEvent.click(within(rejectForm()).getByRole('button', { name: 'Reject' }));
+
+      const notice = await screen.findByRole('alert');
+      await waitFor(() =>
+        expect(notice).toHaveTextContent('This request is now assigned to Third Manager. Only they can approve or reject it.'),
+      );
+      expect(notice).toHaveTextContent('Too expensive');
+      expect(recommendation()).toHaveTextContent('Waiting for Third Manager (forwarded to Dev Manager Two)');
+      expect(api.reject).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('shows role-neutral wording when the request does not exist', async () => {

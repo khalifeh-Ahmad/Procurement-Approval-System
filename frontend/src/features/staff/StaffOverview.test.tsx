@@ -132,7 +132,7 @@ describe('StaffOverview', () => {
     });
 
     it('gives a Manager theirs, with the recommended amount', async () => {
-      const item = actionItem({ status: 'PENDING_APPROVAL', selected_amount: '2950.00' });
+      const item = actionItem({ status: 'PENDING_APPROVAL', selected_amount: '2950.00', approval_level: 1 });
       await renderOverview(overview({ needs_action: { total: 1, items: [item] } }), 'MANAGER');
 
       expect(screen.getByRole('heading', { level: 1, name: 'Approvals Overview' })).toBeInTheDocument();
@@ -145,6 +145,16 @@ describe('StaffOverview', () => {
       expect(card).toHaveTextContent('Forwarded Dec 2');
       expect(card).toHaveTextContent('Dev Employee');
       expect(card).toHaveTextContent('2,950.00 EUR');
+      expect(card).toHaveTextContent('Waiting 15 days');
+    });
+
+    it('dates a card at level 2 by the first approval, when it began waiting for this Manager', async () => {
+      const item = actionItem({ status: 'PENDING_APPROVAL', selected_amount: '12000.00', approval_level: 2 });
+      await renderOverview(overview({ needs_action: { total: 1, items: [item] } }), 'MANAGER');
+
+      const card = panel('Needs your action').getByRole('link', { name: /Laptops for new hires/ });
+      expect(card).toHaveTextContent('First approved Dec 2');
+      expect(card).not.toHaveTextContent('Forwarded');
       expect(card).toHaveTextContent('Waiting 15 days');
     });
   });
