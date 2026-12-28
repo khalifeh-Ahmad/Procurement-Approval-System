@@ -5,16 +5,18 @@ namespace App\Http\Resources\Staff;
 use App\Enums\AuditEvent;
 use App\Enums\RequestStatus;
 use App\Enums\Role;
+use App\Http\Resources\BudgetResource;
 use App\Http\Resources\Concerns\FormatsDates;
 use App\Http\Resources\ItemResource;
+use App\Models\Budget;
 use App\Models\PurchaseRequest;
 use App\Support\ApprovalPolicy;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * Procurement/Manager request detail (AC6.3). `department`, `assigned_manager`, `approval`, `approval_policy`,
- * `forwarding`, every `approval_level` and each history entry's `forwarding_snapshot` and `assignment`
+ * Procurement/Manager request detail (AC6.3). `department`, `budget`, `assigned_manager`, `approval`,
+ * `approval_policy`, `forwarding`, every `approval_level` and each history entry's `forwarding_snapshot` and `assignment`
  * are staff-only (AC6.2).
  *
  * `assigned_manager` (level 1) and `approval.second_manager` (level 2) are the CURRENT Managers;
@@ -27,13 +29,26 @@ class StaffRequestDetail extends JsonResource
 {
     use FormatsDates;
 
-    /** Loads exactly the relations this resource renders. */
+    /** @param  ?Budget  $budget  while SUBMITTED the one forwarding would use now, afterwards the one it used */
+    public function __construct(PurchaseRequest $purchaseRequest, private ?Budget $budget)
+    {
+        parent::__construct($purchaseRequest);
+    }
+
+    /** Loads exactly the relations this resource renders, and reads the budget as it is now. */
     public static function for(PurchaseRequest $purchaseRequest): self
     {
-        return new self($purchaseRequest->load([
+        $budget = $purchaseRequest->status === RequestStatus::Submitted
+            ? Budget::query()->of($purchaseRequest->department_id, now()->utc()->year, $purchaseRequest->currency)
+            : $purchaseRequest->budget();
+
+        $purchaseRequest->load([
             'owner', 'department', 'assignedManager', 'secondManager', 'items', 'quotations',
             'auditEntries.actor', 'auditEntries.previousManager', 'auditEntries.assignedManager',
-        ]));
+        ]);
+
+        // The budget is always one of the request's own department.
+        return new self($purchaseRequest, $budget->first()?->setRelation('department', $purchaseRequest->department));
     }
 
     public function toArray(Request $request): array
@@ -53,6 +68,8 @@ class StaffRequestDetail extends JsonResource
             'owner' => ['id' => $this->owner->id, 'name' => $this->owner->name],
             // The owner's department when submitting. Null: forwarded before departments existed.
             'department' => $this->department === null ? null : ['id' => $this->department->id, 'name' => $this->department->name],
+            // Null: none exists yet (SUBMITTED), or forwarded before budgets were used.
+            'budget' => $this->budget === null ? null : BudgetResource::figures($this->budget),
             'assigned_manager' => $this->userRef($this->assignedManager),
             'approval' => $this->approval_levels === null ? null : [
                 'levels' => $this->approval_levels,
@@ -65,7 +82,7 @@ class StaffRequestDetail extends JsonResource
             'approval_policy' => $submitted ? ['amount' => ApprovalPolicy::thresholdFor($this->currency), 'currency' => $this->currency] : null,
             'items' => ItemResource::collection($this->items),
             'quotation_revision' => $this->quotation_revision,
-            'quotations' => $this->quotations->map(fn ($quotation) => new QuotationResource($quotation, $submitted))->all(),
+            'quotations' => $this->quotations->map(fn ($quotation) => new QuotationResource($quotation, $submitted, $this->budget))->all(),
             // Who forwarded and when come from the FORWARDED audit entry, the single record of it.
             'forwarding' => $this->selected_quotation_id === null ? null : [
                 'selected_quotation_id' => $this->selected_quotation_id,
@@ -153,6 +170,12 @@ class StaffRequestDetail extends JsonResource
             'second_manager' => isset($details['second_manager_id'])
                 ? ['id' => $details['second_manager_id'], 'name' => $details['second_manager_name']]
                 : null,
+            // Absent on entries written before forwarding used budgets (v2.5).
+            'budget' => isset($details['budget_id']) ? [
+                'id' => $details['budget_id'],
+                'department' => ['id' => $details['budget_department_id'], 'name' => $details['budget_department_name']],
+                'year' => $details['budget_year'],
+            ] : null,
         ];
     }
 

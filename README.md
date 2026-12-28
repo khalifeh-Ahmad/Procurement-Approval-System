@@ -1,7 +1,8 @@
 # Procurement & Approval System
 
 A purchase request workflow. An Employee asks for something, Procurement collects quotations and recommends one, and
-one or two Managers decide, depending on the amount. A Finance role maintains department budgets.
+one or two Managers decide, depending on the amount. Finance sets a budget for each department, and a request can only
+go to the Managers if that budget covers it.
 
 It is a portfolio project: a Next.js frontend, a Laravel API and a MySQL database. It runs locally with fictional
 accounts; there is no hosted demo.
@@ -23,7 +24,7 @@ Each user has exactly one role.
 | **Employee** | Creates, edits and submits their own requests | Only their own requests: status, history and the Managers' comments. The API never sends them quotations, amounts, the recommendation or staff names |
 | **Procurement** | Maintains suppliers, records quotations, recommends one and forwards the request to the Managers. Can replace a Manager who has not decided yet | Every request that is no longer a draft |
 | **Manager** | Approves or rejects a request when it is their turn | The same requests, read-only unless it is their turn |
-| **Finance** | Sets one budget per department, year and currency, always with a reason. Requests are not checked against budgets yet | Budgets and their changes, no requests |
+| **Finance** | Sets one budget per department, year and currency, always with a reason. A quotation that does not fit the budget cannot be forwarded | Budgets and their changes, no requests |
 
 Procurement and Managers start on an overview of what is waiting for them, monthly activity and approved value per currency.
 
@@ -48,8 +49,9 @@ stateDiagram-v2
 1. **Draft.** A draft may be incomplete. Submitting it checks everything at once and lists every problem.
 2. **Quotations.** Procurement adds quotations to the submitted request, in the request's currency.
 3. **Forwarding.** Procurement selects one quotation, gives a reason and chooses the responsible Manager or Managers.
-   The quotations are locked from then on.
+   The quotations are locked from then on, and the amount is reserved in the department's budget.
 4. **Decision.** Approving takes an optional comment, rejecting needs a reason. The Employee can read both.
+   A rejection releases the reserved amount; the final approval keeps it as approved.
 
 ### One or two approvals
 
@@ -152,7 +154,8 @@ npm run dev
 
 Open `http://localhost:3000`, not `127.0.0.1`: the login cookies belong to `localhost`. Log in with one of the
 [development accounts](backend/README.md#development-accounts); there is one for each role, and two Managers so that you
-can try a two-level approval.
+can try a two-level approval. Before Procurement can forward a request, Finance has to create the budget it needs: for
+Operations, the current year and the request's currency.
 
 The details are in the [backend README](backend/README.md#local-setup) and the [frontend README](frontend/README.md#local-setup).
 

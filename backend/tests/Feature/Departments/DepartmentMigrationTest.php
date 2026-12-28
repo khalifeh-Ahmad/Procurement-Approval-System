@@ -53,11 +53,11 @@ class DepartmentMigrationTest extends TestCase
             && Schema::hasColumn('purchase_requests', 'department_id');
     }
 
-    /** @return array<int, array<string, mixed>> every row by id, without department_id */
+    /** @return array<int, array<string, mixed>> every row by id, without department_id, and budget_id of a newer migration */
     private function rows(string $table): array
     {
         return DB::table($table)->orderBy('id')->get()->keyBy('id')
-            ->map(fn ($row) => array_diff_key((array) $row, ['department_id' => 0]))->all();
+            ->map(fn ($row) => array_diff_key((array) $row, ['department_id' => 0, 'budget_id' => 0]))->all();
     }
 
     public function test_up_puts_employees_in_general_and_only_submitted_requests_get_a_department(): void

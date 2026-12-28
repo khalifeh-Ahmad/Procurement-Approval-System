@@ -49,7 +49,7 @@ class BudgetTest extends TestCase
         ]);
     }
 
-    /** A budget of 50000.00 with 37500.00 in use, as slice 4 will leave it. */
+    /** A budget of 50000.00 with 37500.00 in use, as forwards and approvals leave it. */
     private function budgetInUse(): Budget
     {
         return Budget::factory()->for($this->operations)->create(['reserved_amount' => '7500.00', 'approved_amount' => '30000.00']);

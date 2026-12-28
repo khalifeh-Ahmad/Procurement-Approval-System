@@ -46,6 +46,7 @@ class ManagerAssignmentTest extends TestCase
     private function submittedWithQuotation(): array
     {
         $request = $this->requestIn(RequestStatus::Submitted, $this->owner);
+        $this->budgetFor($request);
         AuditEntry::record($request, AuditEvent::Created, null, RequestStatus::Draft, $this->owner);
         AuditEntry::record($request, AuditEvent::Submitted, RequestStatus::Draft, RequestStatus::Submitted, $this->owner);
 

@@ -25,6 +25,7 @@ class EmployeeConfidentialityTest extends TestCase
         'assigned_manager', 'assigned_manager_id', 'previous_manager', 'previous_manager_id', 'assignment', 'reason',
         'approval', 'approval_policy', 'approval_level', 'approval_levels', 'approval_levels_if_selected',
         'department', 'department_id', 'current_level', 'current_approval_level', 'threshold', 'approval_threshold', 'second_manager', 'second_manager_id',
+        'budget', 'budget_id', 'fits_budget_if_selected', 'year', 'reserved_amount', 'approved_amount', 'available_amount',
     ];
 
     public function test_employee_detail_has_exactly_the_allowed_keys(): void
@@ -115,6 +116,7 @@ class EmployeeConfidentialityTest extends TestCase
         $request = $this->requestIn(RequestStatus::Submitted, $owner);
         AuditEntry::record($request, AuditEvent::Created, null, RequestStatus::Draft, $owner);
         AuditEntry::record($request, AuditEvent::Submitted, RequestStatus::Draft, RequestStatus::Submitted, $owner);
+        $this->budgetFor($request);
 
         $procurement = $this->procurement();
         $id = $this->actingAs($procurement)->postJson("/api/requests/{$request->id}/quotations", [
@@ -152,7 +154,7 @@ class EmployeeConfidentialityTest extends TestCase
 
         // The Employee reads never select the staff-only columns, nor load quotations.
         $this->assertDoesNotMatchRegularExpression('/select \* from `(purchase_requests|audit_entries)`/', $queries);
-        foreach (['restricted_details', 'recommendation_reason', 'selected_quotation_id', '`quotations`'] as $column) {
+        foreach (['restricted_details', 'recommendation_reason', 'selected_quotation_id', '`quotations`', 'budget'] as $column) {
             $this->assertStringNotContainsString($column, $queries);
         }
     }

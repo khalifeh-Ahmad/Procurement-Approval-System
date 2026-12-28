@@ -62,6 +62,7 @@ function forwardedFrom(request: StaffRequestDetail): StaffRequestDetail {
           approval_levels: 1,
           approval_threshold: '10000.00',
           second_manager: null,
+          budget: { id: 7, department: { id: 1, name: 'Operations' }, year: 2027 },
         },
         assignment: null,
       },
@@ -296,6 +297,32 @@ describe('ProcurementRequestDetail', () => {
     expect(within(forwardForm()).getByRole('group', { name: 'Recommended quotation' })).toHaveAccessibleDescription(
       'The selected quotation id field is required.',
     );
+  });
+
+  it.each([
+    ['NO_BUDGET', 'There is no budget for this request.', 'Operations has no EUR budget for 2027.'],
+    [
+      'BUDGET_EXCEEDED',
+      'The selected quotation is more than the available budget.',
+      'EUR 2950.00 is more than the EUR 1000.00 available to Operations in 2027.',
+    ],
+  ])('on %s says why next to the quotations and keeps what was entered', async (code, summary, reason) => {
+    vi.mocked(api.getStaffRequest).mockResolvedValue(quoted);
+    vi.mocked(api.forward).mockRejectedValue(new ApiError(422, code, summary, { selected_quotation_id: [reason] }));
+    render(<ProcurementRequestDetail id={42} />);
+
+    await userEvent.click(await within(await screen.findByRole('form', { name: 'Forward to the Manager' })).findByLabelText(/Supplier B/));
+    await userEvent.type(within(forwardForm()).getByLabelText('Recommendation reason'), 'Lowest price');
+    await userEvent.selectOptions(within(forwardForm()).getByLabelText('Manager who decides'), 'Dev Manager');
+    await userEvent.click(within(forwardForm()).getByRole('button', { name: 'Forward to Manager' }));
+
+    expect(await within(forwardForm()).findByRole('alert')).toHaveTextContent(reason);
+    expect(within(forwardForm()).getByRole('group', { name: 'Recommended quotation' })).toHaveAccessibleDescription(reason);
+    expect(within(forwardForm()).getByLabelText(/Supplier B/)).toBeChecked();
+    expect(within(forwardForm()).getByLabelText('Recommendation reason')).toHaveValue('Lowest price');
+    expect(within(forwardForm()).getByLabelText('Manager who decides')).toHaveDisplayValue('Dev Manager');
+    expect(api.forward).toHaveBeenCalledTimes(1);
+    expect(api.getStaffRequest).toHaveBeenCalledTimes(1);
   });
 
   describe('forwarding with two approvals', () => {

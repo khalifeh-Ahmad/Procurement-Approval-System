@@ -5,6 +5,7 @@ namespace Tests\Feature\Forwarding;
 use App\Enums\AuditEvent;
 use App\Enums\RequestStatus;
 use App\Models\AuditEntry;
+use App\Models\Budget;
 use App\Models\PurchaseRequest;
 use App\Models\Supplier;
 use App\Models\User;
@@ -27,6 +28,8 @@ class ForwardTest extends TestCase
 
     private PurchaseRequest $request;
 
+    private Budget $budget;
+
     /** Quotation ids on $request: [Supplier A 3100.00, Supplier B 2950.00]. Revision is 2. */
     private array $quotationIds;
 
@@ -38,6 +41,7 @@ class ForwardTest extends TestCase
         $this->procurement = $this->procurement();
         $this->manager = $this->manager();
         $this->request = $this->submittedRequestWithHistory($this->owner);
+        $this->budget = $this->budgetFor($this->request);
 
         $supplierA = $this->supplier('Supplier A');
         $this->supplierB = $this->supplier('Supplier B');
@@ -139,6 +143,11 @@ class ForwardTest extends TestCase
                 'approval_levels' => 1,
                 'approval_threshold' => '10000.00',
                 'second_manager' => null,
+                'budget' => [
+                    'id' => $this->budget->id,
+                    'department' => ['id' => $this->budget->department_id, 'name' => $this->budget->department->name],
+                    'year' => now()->utc()->year,
+                ],
             ],
             'assignment' => null,
             'approval_level' => null,
@@ -442,7 +451,7 @@ class ForwardTest extends TestCase
 
     /**
      * SQL assertion, not a concurrency test: the forward takes exactly one locking read of the
-     * request row, before it reads the quotations and before any write.
+     * request row, before it reads the quotations, then one of the budget, before any write.
      */
     public function test_forward_locks_the_request_row_before_reading_quotations_and_writing(): void
     {
@@ -456,15 +465,18 @@ class ForwardTest extends TestCase
 
         $lock = $find('/^select .* from `purchase_requests` .*for update$/');
         $quotations = $find('/^select .* from `quotations` .*for update$/');
+        $budget = $find('/^select .* from `budgets` .*for update$/');
         $update = $find('/^update `purchase_requests`/');
         $audit = $find('/^insert into `audit_entries`/');
 
         $this->assertCount(1, $lock);
         $this->assertCount(1, $quotations);
+        $this->assertCount(1, $budget);
         $this->assertCount(1, $update);
         $this->assertCount(1, $audit);
         $this->assertLessThan($quotations[0], $lock[0], 'lock before reading quotations');
-        $this->assertLessThan($update[0], $quotations[0], 'quotations read before the write');
+        $this->assertLessThan($budget[0], $quotations[0], 'the budget is locked last');
+        $this->assertLessThan($update[0], $budget[0], 'budget locked before the write');
         $this->assertLessThan($audit[0], $update[0], 'status change before the audit entry');
     }
 

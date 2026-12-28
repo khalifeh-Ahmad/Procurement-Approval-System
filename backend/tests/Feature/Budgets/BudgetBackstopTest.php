@@ -4,6 +4,7 @@ namespace Tests\Feature\Budgets;
 
 use App\Enums\RequestStatus;
 use App\Models\Budget;
+use App\Models\PurchaseRequest;
 use App\Models\User;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -105,6 +106,46 @@ class BudgetBackstopTest extends TestCase
         $this->assertRefused(1451, fn () => DB::table('departments')->where('id', $this->budget->department_id)->delete(), 'department in use');
         $this->assertRefused(1451, fn () => DB::table('budgets')->where('id', $this->budget->id)->delete(), 'budget with changes');
         $this->assertRefused(1451, fn () => DB::table('users')->where('id', $this->finance->id)->delete(), 'actor');
+    }
+
+    private function writeRequest(PurchaseRequest $request, array $columns): void
+    {
+        DB::table('purchase_requests')->where('id', $request->id)->update($columns);
+    }
+
+    public function test_a_forwarded_request_uses_a_budget_of_its_own_department_and_currency_or_none(): void
+    {
+        foreach ([RequestStatus::PendingApproval, RequestStatus::Approved, RequestStatus::Rejected] as $status) {
+            $request = $this->requestIn($status);
+            $own = $this->budgetFor($request);
+            $dollars = Budget::factory()->create(['department_id' => $request->department_id, 'currency' => 'USD']);
+
+            $this->assertRefused(1452, fn () => $this->writeRequest($request, ['budget_id' => $this->budget->id]), "$status->value: another department");
+            $this->assertRefused(1452, fn () => $this->writeRequest($request, ['budget_id' => $dollars->id]), "$status->value: another currency");
+            $this->assertRefused(1452, fn () => $this->writeRequest($request, ['budget_id' => 999999]), "$status->value: unknown");
+
+            $this->writeRequest($request, ['budget_id' => $own->id]);
+            // Nor can either move away from the other, or NULL switch the foreign key off. (The request's currency
+            // cannot change anyway: its quotations refer to it.)
+            $this->assertRefused(1452, fn () => $this->writeRequest($request, ['department_id' => $this->budget->department_id]), "$status->value: request department");
+            $this->assertRefused(3819, fn () => $this->writeRequest($request, ['department_id' => null]), "$status->value: no department");
+            $this->assertRefused(3819, fn () => $this->writeRequest($request, ['currency' => null]), "$status->value: no currency");
+            $this->assertRefused(1451, fn () => DB::table('budgets')->where('id', $own->id)->update(['currency' => 'GBP']), "$status->value: budget currency");
+            $this->assertRefused(1451, fn () => DB::table('budgets')->where('id', $own->id)->delete(), "$status->value: budget in use");
+
+            // Forwarded before budgets were used.
+            $this->writeRequest($request, ['budget_id' => null]);
+        }
+    }
+
+    public function test_a_draft_or_submitted_request_has_no_budget(): void
+    {
+        $submitted = $this->requestIn(RequestStatus::Submitted);
+        $this->assertRefused(3819, fn () => $this->writeRequest($submitted, ['budget_id' => $this->budgetFor($submitted)->id]), 'SUBMITTED');
+
+        $draft = $this->requestIn(RequestStatus::Draft);
+        $this->assertRefused(3819, fn () => $this->writeRequest($draft, ['budget_id' => $this->budget->id]), 'DRAFT');
+        $this->assertRefused(3819, fn () => $this->writeRequest($draft, ['budget_id' => $this->budget->id, 'department_id' => $this->budget->department_id]), 'DRAFT with a department');
     }
 
     public function test_finance_cannot_be_the_actor_of_a_request_audit_entry(): void

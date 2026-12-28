@@ -1,6 +1,6 @@
 # Slice 11 design: budget control for purchase requests
 
-Status: **decisions confirmed on 2026-12-28; slices 1 and 2 implemented (contract v2.3 and v2.4), slices 3 to 6 not started**. Builds on contract v2.2. `docs/api-contract.md` is the
+Status: **decisions confirmed on 2026-12-28; slices 1 to 4 implemented (contract v2.3 to v2.5), slices 5 and 6 not started**. Builds on contract v2.2. `docs/api-contract.md` is the
 source of truth for whatever has shipped.
 
 ## 1. Confirmed decisions
@@ -167,7 +167,7 @@ department, and an Employee without a department.
 - **Budgets:** `audit_entries` belongs to requests (`purchase_request_id` is required), so budget changes get their own table.
 - Refused forwards are not audited, as today.
 
-## 6. API (contract v2.4; the request parts follow in slice 4)
+## 6. API (contract v2.4; the request parts v2.5)
 
 | Endpoint | Role | Notes |
 |---|---|---|
@@ -264,6 +264,15 @@ requests without a department, and `ApprovalLevelsMigrationTest` requires its tw
 seeders must create their own departments, because truncating tests delete the migrated "General" row.
 
 The contract changes with slices 1, 2 and 4, in the same commits.
+
+Settled while building slice 4:
+
+- `E2eBudgetSeeder` gives the browser tests at least EUR 1,000,000.00 available in Operations, this year and next, and raises
+  the budget when less is left.
+- `DemoDataSeeder` creates the missing budgets and uses an existing one as it is. If that one is too small, the whole run is
+  rolled back.
+- The FORWARDED snapshot stores the budget's id, department (id and name) and year, not its figures.
+- The migration that adds `budget_id` refuses to roll back once a request has a budget.
 
 ## 10. Alternatives not chosen
 

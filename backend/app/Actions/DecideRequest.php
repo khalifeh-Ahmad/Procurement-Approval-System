@@ -9,15 +9,18 @@ use App\Exceptions\RequestStateConflict;
 use App\Models\AuditEntry;
 use App\Models\PurchaseRequest;
 use App\Models\User;
+use App\Support\BudgetReservation;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 /**
  * T3 / T4: PENDING_APPROVAL -> APPROVED or REJECTED (AC3.1, AC3.2, AC4.1, AC4.2). One transaction:
  *   lock the request -> state (409) -> expected approval level (409) -> Manager of that level (403)
+ *   -> a final decision: lock the budget, then release the reserved amount or make it approved
  *   -> store the final status, or the next level -> decision audit entry -> commit.
  * Approving level 1 of a two-level request is not final: the request stays PENDING_APPROVAL and moves
- * to level 2 (LEVEL_1_APPROVED). Approving the last level, or rejecting at any level, is final.
+ * to level 2 (LEVEL_1_APPROVED), and its reservation stays as it is. Approving the last level, or
+ * rejecting at any level, is final.
  * The note (approval comment or rejection reason) lives only on the audit entry, which is where
  * `decision` is read from. Any exception rolls back everything, so a refused or failed decision
  * stores nothing.
@@ -58,7 +61,13 @@ class DecideRequest
                 $event = AuditEvent::Level1Approved;
                 $locked->current_approval_level = $level + 1;
             } else {
-                $event = $outcome === RequestStatus::Approved ? AuditEvent::Approved : AuditEvent::Rejected;
+                if ($outcome === RequestStatus::Approved) {
+                    $event = AuditEvent::Approved;
+                    BudgetReservation::approve($locked);
+                } else {
+                    $event = AuditEvent::Rejected;
+                    BudgetReservation::release($locked);
+                }
                 $locked->status = $outcome;
             }
             $locked->save();

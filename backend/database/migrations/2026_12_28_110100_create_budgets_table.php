@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Schema;
  *   reserved_amount  selected quotations of requests waiting for a Manager
  *   approved_amount  selected quotations of approved requests: permission to buy, not money paid
  *
- * Nothing writes the last two yet: forwarding does not use budgets, so both stay 0.
+ * Only App\Support\BudgetReservation writes the last two, when a request is forwarded or decided.
  *
  * SQL NULL: every column in the CHECK is NOT NULL, so it is TRUE or FALSE.
  */

@@ -4,14 +4,16 @@ namespace App\Models;
 
 use App\Support\Money;
 use Database\Factories\BudgetFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * What one department may use in one calendar year (UTC) and one currency. Created and changed only
- * through CreateBudget and ChangeBudgetAmount, which also write its budget_changes entry.
+ * What one department may use in one calendar year (UTC) and one currency. Created, and its amount changed, only
+ * through CreateBudget and ChangeBudgetAmount, which also write its budget_changes entry. The reserved and approved
+ * amounts are changed only by BudgetReservation.
  */
 class Budget extends Model
 {
@@ -45,10 +47,22 @@ class Budget extends Model
         return $this->hasMany(BudgetChange::class)->orderBy('id');
     }
 
+    /** The budget of one department, year and currency: at most one (unique key). */
+    public function scopeOf(Builder $query, int $departmentId, int $year, string $currency): void
+    {
+        $query->where('department_id', $departmentId)->where('budget_year', $year)->where('currency', $currency);
+    }
+
     /** Reserved plus approved, in cents: the amount can never go below it. */
     public function centsInUse(): int
     {
         return Money::cents($this->reserved_amount) + Money::cents($this->approved_amount);
+    }
+
+    /** Whether an amount, in this budget's currency, can still be reserved. Exactly what is available fits. */
+    public function fits(string $amount): bool
+    {
+        return Money::cents($amount) <= Money::cents($this->availableAmount());
     }
 
     /** What new requests could still reserve. Never negative (budgets_amounts). */

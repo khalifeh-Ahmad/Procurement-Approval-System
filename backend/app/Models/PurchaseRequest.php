@@ -19,10 +19,10 @@ class PurchaseRequest extends Model
     // Nothing is mass-assignable: the domain actions set every column explicitly.
     protected $guarded = ['*'];
 
-    // Staff-only department, forwarding, assignment and approval-level data (AC6.2): never serialised by accident.
+    // Staff-only department, budget, forwarding, assignment and approval-level data (AC6.2): never serialised by accident.
     // (The number of levels would tell an Employee that the amount is above the threshold.)
     protected $hidden = [
-        'department_id', 'selected_quotation_id', 'recommendation_reason', 'assigned_manager_id',
+        'department_id', 'budget_id', 'selected_quotation_id', 'recommendation_reason', 'assigned_manager_id',
         'approval_levels', 'current_approval_level', 'approval_threshold', 'second_manager_id',
     ];
 
@@ -30,6 +30,7 @@ class PurchaseRequest extends Model
     {
         return [
             'department_id' => 'integer',
+            'budget_id' => 'integer',
             'status' => RequestStatus::class,
             'quotation_revision' => 'integer',
             'selected_quotation_id' => 'integer',
@@ -42,8 +43,8 @@ class PurchaseRequest extends Model
     }
 
     /**
-     * The only columns Employee reads select (AC6.2): never the department, the selection, the
-     * recommendation reason or the assigned Manager.
+     * The only columns Employee reads select (AC6.2): never the department, the budget, the
+     * selection, the recommendation reason or the assigned Manager.
      * With Model::shouldBeStrict, touching any other attribute on an Employee read throws.
      */
     public const EMPLOYEE_COLUMNS = ['id', 'owner_id', 'title', 'justification', 'currency', 'status', 'created_at', 'updated_at'];
@@ -60,6 +61,15 @@ class PurchaseRequest extends Model
     public function department(): BelongsTo
     {
         return $this->belongsTo(Department::class);
+    }
+
+    /**
+     * The budget the request was forwarded against (staff-only), of the forwarding date's UTC year. NULL before
+     * forwarding, and on requests forwarded before budgets were used.
+     */
+    public function budget(): BelongsTo
+    {
+        return $this->belongsTo(Budget::class);
     }
 
     /**

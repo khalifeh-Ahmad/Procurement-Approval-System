@@ -3,12 +3,14 @@
 namespace Tests;
 
 use App\Enums\RequestStatus;
+use App\Models\Budget;
 use App\Models\PurchaseRequest;
 use App\Models\Quotation;
 use App\Models\Supplier;
 use App\Models\User;
 use App\Support\TestDatabaseGuard;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 
 abstract class TestCase extends BaseTestCase
@@ -62,7 +64,8 @@ abstract class TestCase extends BaseTestCase
      * past SUBMITTED gets what the database requires of it (purchase_requests_forwarding_state):
      * one quotation, selected, with a recommendation reason, written together as ForwardRequest does.
      * $assignedManager is the current Manager; without one, a request past SUBMITTED is a legacy
-     * request (forwarded before assignment existed).
+     * request (forwarded before assignment existed). A request past SUBMITTED has no budget, like one
+     * forwarded before budgets were used.
      */
     protected function requestIn(RequestStatus $status, ?User $owner = null, ?User $assignedManager = null): PurchaseRequest
     {
@@ -85,6 +88,30 @@ abstract class TestCase extends BaseTestCase
         }
 
         return $request;
+    }
+
+    /**
+     * What forwarding $request needs: a budget of its department, the current UTC year and its currency. An
+     * existing one is returned as it is; otherwise it is the largest possible, unless $amount is given.
+     */
+    protected function budgetFor(PurchaseRequest $request, string $amount = '9999999999.99'): Budget
+    {
+        $year = now()->utc()->year;
+
+        return Budget::query()->of($request->department_id, $year, $request->currency)->first()
+            ?? Budget::factory()->create(['department_id' => $request->department_id, 'budget_year' => $year, 'currency' => $request->currency, 'amount' => $amount])->refresh();
+    }
+
+    /** The totals of every budget are the selected quotations of the requests that use it: pending ones reserved, approved ones approved. */
+    protected function assertBudgetsMatchTheirRequests(): void
+    {
+        $sum = fn (string $status) => "coalesce((select sum(q.total_amount) from purchase_requests r join quotations q on q.id = r.selected_quotation_id where r.budget_id = budgets.id and r.status = '$status'), 0.00)";
+        $budgets = DB::table('budgets')->selectRaw("id, reserved_amount, approved_amount, {$sum('PENDING_APPROVAL')} as pending, {$sum('APPROVED')} as approved")->get();
+
+        $this->assertNotEmpty($budgets);
+        foreach ($budgets as $budget) {
+            $this->assertSame([$budget->pending, $budget->approved], [$budget->reserved_amount, $budget->approved_amount], "budget $budget->id: reserved, approved");
+        }
     }
 
     protected function supplier(string $name = 'Supplier A'): Supplier

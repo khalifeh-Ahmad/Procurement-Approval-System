@@ -93,6 +93,7 @@ class RequestDepartmentTest extends TestCase
         $this->moveOwnerToMarketing();
         $manager = $this->manager();
         $quotation = $this->quotationOn($draft->refresh(), $this->supplier());
+        $this->budgetFor($draft);
 
         $expected = ['id' => $this->operations->id, 'name' => 'Operations'];
         $this->actingAs($this->procurement())->postJson("/api/requests/{$draft->id}/forward", [

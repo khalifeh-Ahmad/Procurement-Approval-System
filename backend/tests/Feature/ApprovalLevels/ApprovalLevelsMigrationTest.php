@@ -116,9 +116,9 @@ class ApprovalLevelsMigrationTest extends TestCase
             $this->assertSame($none, array_intersect_key($this->row($request), $none), "request {$request->id}");
         }
 
-        // Every other column, updated_at included, is unchanged (department_id came back with a newer migration).
+        // Every other column, updated_at included, is unchanged (department_id and budget_id came back with newer migrations).
         $after = DB::table('purchase_requests')->orderBy('id')->get()
-            ->map(fn ($row) => array_diff_key((array) $row, array_flip([...self::REQUEST_COLUMNS, 'department_id'])))->all();
+            ->map(fn ($row) => array_diff_key((array) $row, array_flip([...self::REQUEST_COLUMNS, 'department_id', 'budget_id'])))->all();
         $this->assertSame($before['requests'], $after);
 
         // The old decision is not rewritten: no level stored, and it counts as the level-1 decision.

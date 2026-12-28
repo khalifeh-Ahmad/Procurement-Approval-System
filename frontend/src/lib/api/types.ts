@@ -129,6 +129,8 @@ export interface Quotation {
   currency: string;
   /** How many approvals forwarding this quotation would need. Null once the request is no longer SUBMITTED. */
   approval_levels_if_selected: ApprovalLevel | null;
+  /** Whether the available budget covers it; false without a budget. Null once the request is no longer SUBMITTED. */
+  fits_budget_if_selected: boolean | null;
   updated_at: string;
 }
 
@@ -153,6 +155,8 @@ export interface ForwardingSnapshot {
   approval_levels: ApprovalLevel | null;
   approval_threshold: string | null;
   second_manager: UserRef | null;
+  /** Where the amount was reserved; null on requests forwarded before budgets were used. */
+  budget: Pick<Budget, 'id' | 'department' | 'year'> | null;
 }
 
 /** Details of a MANAGER_ASSIGNED / MANAGER_REASSIGNED entry. Staff-only, the reason included. */
@@ -200,6 +204,11 @@ export interface StaffRequestDetail {
   owner: { id: number; name: string };
   /** The owner's department when submitting. Null: forwarded before departments existed. */
   department: { id: number; name: string } | null;
+  /**
+   * While SUBMITTED the budget forwarding would use now, afterwards the one it used, with its current figures.
+   * Null: none exists, or forwarded before budgets were used.
+   */
+  budget: Omit<Budget, 'created_at' | 'updated_at'> | null;
   /** The level-1 Manager (the one who approved, once level 1 has). Null before forwarding and on legacy requests. */
   assigned_manager: UserRef | null;
   /** Null before forwarding. `threshold` is the one frozen at forwarding; null on older requests (one level). */
@@ -321,7 +330,8 @@ export interface RejectInput {
   expected_approval_level: ApprovalLevel;
 }
 
-// ---- Finance shapes, §2.7. No other role receives them. Every amount is a decimal string. ----
+// ---- Finance shapes, §2.7. Staff see the figures of one budget in the request detail (§3.2), Employees
+// nothing. Every amount is a decimal string. ----
 
 export interface Department {
   id: number;

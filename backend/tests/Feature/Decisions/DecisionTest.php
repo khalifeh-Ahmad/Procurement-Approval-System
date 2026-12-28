@@ -48,6 +48,7 @@ class DecisionTest extends TestCase
     private function pendingRequestWithHistory(User $owner): PurchaseRequest
     {
         $request = $this->requestIn(RequestStatus::Submitted, $owner);
+        $this->budgetFor($request);
         AuditEntry::record($request, AuditEvent::Created, null, RequestStatus::Draft, $owner);
         AuditEntry::record($request, AuditEvent::Submitted, RequestStatus::Draft, RequestStatus::Submitted, $owner);
 
@@ -365,7 +366,7 @@ class DecisionTest extends TestCase
 
     /**
      * SQL assertion, not a concurrency test: the decision takes exactly one locking read of the
-     * request row, before the status change, which comes before the audit entry.
+     * request row, then one of the budget, before the status change, which comes before the audit entry.
      */
     public function test_a_decision_locks_the_request_row_before_writing(): void
     {
@@ -378,13 +379,16 @@ class DecisionTest extends TestCase
         $find = fn (string $pattern) => array_keys(array_filter($queries, fn ($q) => preg_match($pattern, $q)));
 
         $lock = $find('/^select .* from `purchase_requests` .*for update$/');
+        $budget = $find('/^select .* from `budgets` .*for update$/');
         $update = $find('/^update `purchase_requests`/');
         $audit = $find('/^insert into `audit_entries`/');
 
         $this->assertCount(1, $lock);
+        $this->assertCount(1, $budget);
         $this->assertCount(1, $update);
         $this->assertCount(1, $audit);
-        $this->assertLessThan($update[0], $lock[0], 'lock before the write');
+        $this->assertLessThan($budget[0], $lock[0], 'the budget is locked last');
+        $this->assertLessThan($update[0], $budget[0], 'locks before the write');
         $this->assertLessThan($audit[0], $update[0], 'status change before the audit entry');
     }
 

@@ -36,7 +36,8 @@ Open `http://localhost:3000`, not `127.0.0.1:3000`: the session and XSRF cookies
 Log in with a development account from `../backend/README.md` (Employee: `employee@procurement.test`,
 Procurement: `procurement@procurement.test`, Managers: `manager@procurement.test`, `manager2@procurement.test`).
 Employees land on their own requests; Procurement and Managers land on their Overview. Finance
-(`finance@procurement.test`) lands on the budgets at `/finance`.
+(`finance@procurement.test`) lands on the budgets at `/finance`. Create one there for Operations, the current year and the currency
+before forwarding a request: without a budget the API refuses (`NO_BUDGET`).
 
 ## Checks
 

@@ -1,6 +1,7 @@
 <?php
 
 use App\Support\TestDatabaseGuard;
+use Database\Seeders\E2eBudgetSeeder;
 use Database\Seeders\E2eThirdManagerSeeder;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -21,11 +22,12 @@ Artisan::command('e2e:serve {--port=8101}', function () {
         return 1;
     }
 
-    // Non-destructive: pending migrations, the dev accounts, and a third Manager that exists only here.
+    // Non-destructive: pending migrations, the dev accounts, and a third Manager and budgets that exist only here.
     foreach ([
         ['migrate', ['--force' => true]],
         ['db:seed', ['--force' => true]],
         ['db:seed', ['--class' => E2eThirdManagerSeeder::class, '--force' => true]],
+        ['db:seed', ['--class' => E2eBudgetSeeder::class, '--force' => true]],
     ] as [$command, $options]) {
         if ($this->call($command, $options) !== 0) {
             return 1;
