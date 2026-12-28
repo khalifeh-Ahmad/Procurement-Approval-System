@@ -9,6 +9,7 @@ import type { StaffRequestDetail } from '@/lib/api/types';
 import { STATUS_LABELS, formatDateTime } from '@/lib/labels';
 import { ForwardingSummary } from '@/features/procurement/Forwarding';
 import { Quotations } from '@/features/procurement/Quotations';
+import { currentApprover } from '@/features/staff/approval';
 import { DecisionPanel } from '@/features/requests/DecisionPanel';
 import { ItemsTable } from '@/features/requests/ItemsTable';
 import { StaffHistory } from '@/features/staff/StaffHistory';
@@ -18,19 +19,26 @@ import { DecisionForms, type UnsentNote } from './DecisionForms';
 interface Refused {
   error: unknown;
   unsent: UnsentNote;
+  /** The request on screen when it was refused. */
+  stale: StaffRequestDetail;
 }
+
+const canDecide = (request: StaffRequestDetail) =>
+  request.allowed_actions.includes('approve') || request.allowed_actions.includes('reject');
 
 export function ManagerRequestDetail({ id }: { id: number }) {
   const { state, reload, refresh, replace } = useStaffRequest(id);
   // The last decision the API refused with 409/404. Nothing was stored; the latest request is
   // fetched behind it, so the page shows what actually happened instead of the stale screen.
   const [refused, setRefused] = useState<Refused | null>(null);
-  // After deciding, the forms (lower down) disappear: bring the recorded decision into view.
+  // After deciding, the forms (lower down) disappear: bring what was recorded into view.
   const [decidedHere, setDecidedHere] = useState(false);
   const decisionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (decidedHere) decisionRef.current?.scrollIntoView?.({ block: 'start' });
+    if (!decidedHere) return;
+    decisionRef.current?.focus();
+    decisionRef.current?.scrollIntoView?.({ block: 'start' });
   }, [decidedHere]);
 
   if (state.status === 'loading') {
@@ -78,12 +86,20 @@ export function ManagerRequestDetail({ id }: { id: number }) {
       {refused && <RefusedNotice refused={refused} request={request} onDismiss={() => setRefused(null)} />}
 
       {request.decision && (
-        <div ref={decisionRef}>
+        <div ref={decisionRef} tabIndex={-1}>
           <DecisionPanel decision={request.decision} />
         </div>
       )}
 
-      <NotYoursNotice request={request} />
+      {decidedHere && request.status === 'PENDING_APPROVAL' ? (
+        <div ref={decisionRef} tabIndex={-1} className="notice notice-success" role="status">
+          <p className="notice-title">Your approval was recorded</p>
+          <p>The request now awaits {currentApprover(request)?.name}, who gives the final approval.</p>
+        </div>
+      ) : (
+        // The refused notice already says who decides now.
+        !refused && <NotYoursNotice request={request} />
+      )}
 
       <div className="detail-grid">
         <div className="stack">
@@ -116,14 +132,14 @@ export function ManagerRequestDetail({ id }: { id: number }) {
               replace(updated);
             }}
             onStale={(error, unsent) => {
-              setRefused({ error, unsent });
+              setRefused({ error, unsent, stale: request });
               refresh();
             }}
           />
         </div>
 
         <div className="stack">
-          <StaffHistory entries={request.history} />
+          <StaffHistory entries={request.history} twoLevels={request.approval?.levels === 2} />
         </div>
       </div>
     </article>
@@ -132,16 +148,20 @@ export function ManagerRequestDetail({ id }: { id: number }) {
 
 /**
  * A pending request this Manager may read but not decide: assigned to someone else, or (forwarded
- * before Managers were assigned) to no one yet. `allowed_actions` says whether the caller may decide.
+ * before Managers were assigned) to no one yet. With two approvals it names the current level's Manager.
+ * `allowed_actions` says whether the caller may decide.
  */
 function NotYoursNotice({ request }: { request: StaffRequestDetail }) {
-  const canDecide = request.allowed_actions.includes('approve') || request.allowed_actions.includes('reject');
-  if (request.status !== 'PENDING_APPROVAL' || canDecide) return null;
+  if (request.status !== 'PENDING_APPROVAL' || canDecide(request)) return null;
+
+  const approver = currentApprover(request);
 
   return (
     <p className="notice notice-info">
-      {request.assigned_manager
-        ? `Assigned to ${request.assigned_manager.name}. Only they can approve or reject this request.`
+      {approver
+        ? request.approval?.levels === 2
+          ? `Approval ${request.approval.current_level} of 2 is assigned to ${approver.name}. Only they can approve or reject this request now.`
+          : `Assigned to ${approver.name}. Only they can approve or reject this request.`
         : 'No Manager is assigned yet. Procurement must assign one before this request can be decided.'}
     </p>
   );
@@ -160,16 +180,13 @@ function RefusedNotice({
   request: StaffRequestDetail;
   onDismiss: () => void;
 }) {
-  const { error, unsent } = refused;
-  const expected = error instanceof ApiError ? error.details.current_status : undefined;
-  // Until the latest copy arrives the page still shows the old status.
-  const notAssigned = error instanceof ApiError && error.code === 'NOT_ASSIGNED_MANAGER';
-  // Until the latest copy arrives the page still shows the old status (or, for a 403, the old
-  // assignment that still offered the decision).
-  const loaded = notAssigned
-    ? !request.allowed_actions.includes('approve') && !request.allowed_actions.includes('reject')
-    : expected === undefined || request.status === expected;
+  const { error, unsent, stale } = refused;
+  const code = error instanceof ApiError ? error.code : undefined;
+  // Until the latest copy arrives the page still shows the request that was refused. Its status alone
+  // cannot tell: it stays "Pending approval" when only the level or the Manager changed.
+  const loaded = request !== stale;
   const decision = request.decision;
+  const approver = currentApprover(request);
   const ref = useRef<HTMLDivElement>(null);
 
   // The forms are further down the page: bring the user to the outcome at the top.
@@ -183,16 +200,22 @@ function RefusedNotice({
       <p className="notice-title">Your decision was not recorded</p>
       {!loaded ? (
         <p>Loading the latest version of the request…</p>
-      ) : notAssigned && !decision ? (
-        <p>
-          {request.assigned_manager
-            ? `This request is now assigned to ${request.assigned_manager.name}. Only they can approve or reject it.`
-            : 'This request has no assigned Manager. Procurement must assign one before it can be decided.'}
-        </p>
       ) : decision ? (
         <p>
           This request was already {decision.outcome === 'APPROVED' ? 'approved' : 'rejected'} by{' '}
           {decision.decided_by.name} on {formatDateTime(decision.decided_at)}. Their decision is shown below.
+        </p>
+      ) : canDecide(request) ? (
+        <p>The request still awaits your decision. Review the latest version below, then decide again.</p>
+      ) : code === 'APPROVAL_LEVEL_CHANGED' ? (
+        <p>
+          Level 1 was already approved by {request.assigned_manager?.name}. The request now awaits {approver?.name}.
+        </p>
+      ) : code === 'NOT_ASSIGNED_MANAGER' ? (
+        <p>
+          {approver
+            ? `This request is now assigned to ${approver.name}. Only they can approve or reject it.`
+            : 'This request has no assigned Manager. Procurement must assign one before it can be decided.'}
         </p>
       ) : (
         <p>The request is now “{STATUS_LABELS[request.status]}”, so it cannot be decided.</p>

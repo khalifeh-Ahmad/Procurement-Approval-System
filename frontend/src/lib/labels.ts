@@ -15,6 +15,7 @@ export const EVENT_LABELS: Record<AuditEvent | EmployeeAuditEvent, string> = {
   CREATED: 'Draft created',
   SUBMITTED: 'Submitted',
   FORWARDED: 'Forwarded for approval',
+  LEVEL_1_APPROVED: 'First approval',
   APPROVED: 'Approved',
   REJECTED: 'Rejected',
   MANAGER_ASSIGNED: 'Manager assigned',

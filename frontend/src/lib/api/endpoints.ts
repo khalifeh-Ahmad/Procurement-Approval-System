@@ -37,7 +37,7 @@ function withQuery(path: string, query: Record<string, string | number | undefin
 
 type ListQuery = { status?: RequestStatus; page?: number };
 
-/** `me`: the Manager's own requests (Managers only). `none`: requests without a Manager (staff). */
+/** `me`: requests whose level-1 Manager is the caller (Managers only). `none`: requests without a Manager (staff). */
 export type AssignedFilter = 'me' | 'none';
 
 export const api = {
@@ -68,7 +68,13 @@ export const api = {
 
   // ---- Procurement (same read URLs; the API answers in the staff shape for staff roles) ----
 
-  listStaffRequests: (query: ListQuery & { assigned_to?: AssignedFilter } = {}) =>
+  /**
+   * Managers only: `approver: 'me'` is what is assigned to the caller at either level, in any status;
+   * `actionable_for: 'me'` is what awaits their decision now.
+   */
+  listStaffRequests: (
+    query: ListQuery & { assigned_to?: AssignedFilter; approver?: 'me'; actionable_for?: 'me' } = {},
+  ) =>
     apiRequest<Paginated<StaffRequestSummary>>(withQuery('/api/requests', query)),
 
   getStaffRequest: (id: number) => unwrap(apiRequest<Envelope<StaffRequestDetail>>(`/api/requests/${id}`)),

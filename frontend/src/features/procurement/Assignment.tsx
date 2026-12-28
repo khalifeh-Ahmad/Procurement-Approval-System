@@ -5,7 +5,8 @@ import { FieldError, invalidProps, type FieldErrors } from '@/components/FieldEr
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { ApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
-import type { StaffRequestDetail, UserRef } from '@/lib/api/types';
+import type { ApprovalLevel, StaffRequestDetail, UserRef } from '@/lib/api/types';
+import { describeLevel } from '@/features/staff/approval';
 import { isStale } from './Quotations';
 
 type ManagersState = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ready'; managers: UserRef[] };
@@ -28,10 +29,11 @@ export function useManagers(): ManagersState {
   return state;
 }
 
-/** A required Manager choice. `exclude` leaves out the current Manager when changing it. */
+/** A required Manager choice. `exclude` leaves out Managers who cannot be chosen here, by id. */
 export function ManagerSelect({
   id,
   label,
+  managers: state,
   value,
   onChange,
   errors,
@@ -39,13 +41,12 @@ export function ManagerSelect({
 }: {
   id: string;
   label: string;
+  managers: ManagersState;
   value: number | null;
   onChange: (id: number | null) => void;
   errors?: string[];
-  exclude?: number;
+  exclude: (number | null | undefined)[];
 }) {
-  const state = useManagers();
-
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
@@ -62,7 +63,7 @@ export function ManagerSelect({
           <option value="">{state.status === 'loading' ? 'Loading Managers…' : 'Choose a Manager'}</option>
           {state.status === 'ready' &&
             state.managers
-              .filter((manager) => manager.id !== exclude)
+              .filter((manager) => !exclude.includes(manager.id))
               .map((manager) => (
                 <option key={manager.id} value={manager.id}>
                   {manager.name}
@@ -77,9 +78,8 @@ export function ManagerSelect({
 
 /**
  * Procurement assigns the Manager of a PENDING_APPROVAL request: the first one of a request forwarded
- * before Managers were assigned, or a replacement. The body names the Manager this screen shows: if
- * it changed since, the API refuses (409 ASSIGNMENT_CHANGED) and the latest request is loaded. The
- * reason is internal: staff see it in the history, the requester never does.
+ * before Managers were assigned, or a replacement. With two approval levels there is one row per
+ * level; a level that has approved is read-only. `allowed_actions` says which levels may change.
  */
 export function AssignmentPanel({
   request,
@@ -90,10 +90,85 @@ export function AssignmentPanel({
   onAssigned: (request: StaffRequestDetail) => void;
   onStale: (error: unknown) => void;
 }) {
-  const current = request.assigned_manager;
+  const first = request.assigned_manager;
+  const second = request.approval?.second_manager ?? null;
+  const managers = useManagers();
+  const formProps = { requestId: request.id, managers, onAssigned, onStale };
+
+  if (request.approval?.levels === 2) {
+    return (
+      <section className="card stack" aria-labelledby="assignment-heading">
+        <h2 id="assignment-heading">Responsible Managers</h2>
+        <div className="stack" role="group" aria-labelledby="assignment-level-1">
+          <div>
+            <h3 id="assignment-level-1">Level 1</h3>
+            <p>{describeLevel(request, 1)}</p>
+          </div>
+          {request.allowed_actions.includes('assign_manager') && (
+            <AssignmentForm key={first?.id} {...formProps} level={1} what="level 1 Manager" current={first} other={second} />
+          )}
+        </div>
+        <div className="subform stack" role="group" aria-labelledby="assignment-level-2">
+          <div>
+            <h3 id="assignment-level-2">Level 2</h3>
+            <p>{describeLevel(request, 2)}</p>
+          </div>
+          {request.allowed_actions.includes('assign_second_manager') && (
+            <AssignmentForm key={second?.id} {...formProps} level={2} what="level 2 Manager" current={second} other={first} />
+          )}
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="card stack" aria-labelledby="assignment-heading">
+      <h2 id="assignment-heading">{first ? 'Responsible Manager' : 'Assign a Manager'}</h2>
+      {first ? (
+        <p>
+          Only <strong>{first.name}</strong> can approve or reject this request.
+        </p>
+      ) : (
+        <p className="notice notice-warning">
+          This request was forwarded before Managers were assigned. No one can approve or reject it until you assign a
+          Manager.
+        </p>
+      )}
+      <AssignmentForm key={first?.id ?? 'none'} {...formProps} level={1} what="Manager" current={first} other={null} />
+    </section>
+  );
+}
+
+/**
+ * Changes the Manager of one level (`current`), never to the other level's (`other`). The body names
+ * the Manager this screen shows: if it changed since, the API refuses (409 ASSIGNMENT_CHANGED) and the
+ * latest request is loaded. The reason is internal: staff see it in the history, the requester never does.
+ * Keyed by `current`, so a new Manager starts a new, closed form.
+ */
+function AssignmentForm({
+  requestId,
+  managers,
+  level,
+  what,
+  current,
+  other,
+  onAssigned,
+  onStale,
+}: {
+  requestId: number;
+  managers: ManagersState;
+  level: ApprovalLevel;
+  what: string;
+  current: UserRef | null;
+  other: UserRef | null;
+  onAssigned: (request: StaffRequestDetail) => void;
+  onStale: (error: unknown) => void;
+}) {
   // A request without a Manager cannot be decided: show the form straight away.
   const [open, setOpen] = useState(current === null);
-  const [managerId, setManagerId] = useState<number | null>(null);
+  const [choice, setChoice] = useState<number | null>(null);
+  // The other level may have been given to this Manager while the form was open.
+  const managerId = choice === other?.id ? null : choice;
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState<FieldErrors>({});
   const [problem, setProblem] = useState<unknown>(null);
@@ -106,19 +181,20 @@ export function AssignmentPanel({
     setProblem(null);
 
     try {
-      const updated = await api.assignManager(request.id, {
+      const updated = await api.assignManager(requestId, {
+        level,
         assigned_manager_id: managerId,
         expected_assigned_manager_id: current?.id ?? null,
         reason,
       });
       setOpen(false);
-      setManagerId(null);
+      setChoice(null);
       setReason('');
       onAssigned(updated);
     } catch (error) {
       if (isStale(error)) {
         // Chosen against an assignment that is no longer current: choose again.
-        setManagerId(null);
+        setChoice(null);
         onStale(error);
       } else {
         if (error instanceof ApiError && error.status === 422) setErrors(error.errors);
@@ -129,64 +205,56 @@ export function AssignmentPanel({
     }
   }
 
-  return (
-    <section className="card stack" aria-labelledby="assignment-heading">
-      <h2 id="assignment-heading">{current ? 'Responsible Manager' : 'Assign a Manager'}</h2>
-      {current ? (
-        <p>
-          Only <strong>{current.name}</strong> can approve or reject this request.
-        </p>
-      ) : (
-        <p className="notice notice-warning">
-          This request was forwarded before Managers were assigned. No one can approve or reject it until you assign a
-          Manager.
-        </p>
-      )}
+  if (!open) {
+    return (
+      <div className="actions">
+        <button type="button" className="button button-secondary" onClick={() => setOpen(true)}>
+          Change {what}
+        </button>
+      </div>
+    );
+  }
 
-      {!open ? (
-        <div className="actions">
-          <button type="button" className="button button-secondary" onClick={() => setOpen(true)}>
-            Change Manager
+  const managerField = `assignment-manager-${level}`;
+  const reasonField = `assignment-reason-${level}`;
+
+  return (
+    <form className="stack" onSubmit={handleSubmit} noValidate aria-label={current ? `Change the ${what}` : `Assign a ${what}`}>
+      <ProblemNotice error={problem} />
+      <ManagerSelect
+        id={managerField}
+        label={current ? 'New Manager' : 'Manager'}
+        managers={managers}
+        value={managerId}
+        onChange={setChoice}
+        errors={errors.assigned_manager_id}
+        exclude={[current?.id, other?.id]}
+      />
+      <div className="field">
+        <label htmlFor={reasonField}>Reason</label>
+        <p id={`${reasonField}-hint`} className="field-hint">
+          Internal: shown to staff in the history, never to the requester.
+        </p>
+        <textarea
+          id={reasonField}
+          rows={3}
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          aria-invalid={Boolean(errors.reason)}
+          aria-describedby={errors.reason ? `${reasonField}-hint ${reasonField}-error` : `${reasonField}-hint`}
+        />
+        <FieldError id={`${reasonField}-error`} messages={errors.reason} />
+      </div>
+      <div className="actions">
+        <button type="submit" className="button" disabled={pending}>
+          {pending ? 'Saving…' : current ? `Change ${what}` : `Assign ${what}`}
+        </button>
+        {current && (
+          <button type="button" className="button button-link" disabled={pending} onClick={() => setOpen(false)}>
+            Cancel
           </button>
-        </div>
-      ) : (
-        <form className="stack" onSubmit={handleSubmit} noValidate aria-label={current ? 'Change the Manager' : 'Assign a Manager'}>
-          <ProblemNotice error={problem} />
-          <ManagerSelect
-            id="assignment-manager"
-            label={current ? 'New Manager' : 'Manager'}
-            value={managerId}
-            onChange={setManagerId}
-            errors={errors.assigned_manager_id}
-            exclude={current?.id}
-          />
-          <div className="field">
-            <label htmlFor="assignment-reason">Reason</label>
-            <p id="assignment-reason-hint" className="field-hint">
-              Internal: shown to staff in the history, never to the requester.
-            </p>
-            <textarea
-              id="assignment-reason"
-              rows={3}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              aria-invalid={Boolean(errors.reason)}
-              aria-describedby={errors.reason ? 'assignment-reason-hint assignment-reason-error' : 'assignment-reason-hint'}
-            />
-            <FieldError id="assignment-reason-error" messages={errors.reason} />
-          </div>
-          <div className="actions">
-            <button type="submit" className="button" disabled={pending}>
-              {pending ? 'Saving…' : current ? 'Change Manager' : 'Assign Manager'}
-            </button>
-            {current && (
-              <button type="button" className="button button-link" disabled={pending} onClick={() => setOpen(false)}>
-                Cancel
-              </button>
-            )}
-          </div>
-        </form>
-      )}
-    </section>
+        )}
+      </div>
+    </form>
   );
 }

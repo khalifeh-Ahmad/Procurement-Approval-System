@@ -1,8 +1,11 @@
 import type { StaffHistoryEntry } from '@/lib/api/types';
 import { EVENT_LABELS, ROLE_LABELS, formatDateTime } from '@/lib/labels';
 
-/** Staff history, oldest first: actor names are staff-visible (the Employee sees roles only). */
-export function StaffHistory({ entries }: { entries: StaffHistoryEntry[] }) {
+/**
+ * Staff history, oldest first: actor names are staff-visible (the Employee sees roles only). With two
+ * approval levels, decisions and Manager changes also say which level they belong to.
+ */
+export function StaffHistory({ entries, twoLevels }: { entries: StaffHistoryEntry[]; twoLevels: boolean }) {
   return (
     <section className="card" aria-labelledby="history-heading">
       <h2 id="history-heading">History</h2>
@@ -12,6 +15,7 @@ export function StaffHistory({ entries }: { entries: StaffHistoryEntry[] }) {
             <p className="history-event">{EVENT_LABELS[entry.event]}</p>
             <p className="muted">
               by {entry.actor.name} ({ROLE_LABELS[entry.actor.role]}) ·{' '}
+              {twoLevels && entry.approval_level !== null && `level ${entry.approval_level} · `}
               <time dateTime={entry.occurred_at}>{formatDateTime(entry.occurred_at)}</time>
             </p>
             {entry.assignment && (

@@ -116,9 +116,9 @@ export function ProcurementRequestDetail({ id }: { id: number }) {
         </div>
 
         <div className="stack">
-          {request.allowed_actions.includes('assign_manager') && (
+          {(request.allowed_actions.includes('assign_manager') ||
+            request.allowed_actions.includes('assign_second_manager')) && (
             <AssignmentPanel
-              key={request.assigned_manager?.id ?? 'none'}
               request={request}
               onAssigned={(updated) => {
                 setStale(null);
@@ -128,7 +128,7 @@ export function ProcurementRequestDetail({ id }: { id: number }) {
             />
           )}
 
-          <StaffHistory entries={request.history} />
+          <StaffHistory entries={request.history} twoLevels={request.approval?.levels === 2} />
         </div>
       </div>
     </article>

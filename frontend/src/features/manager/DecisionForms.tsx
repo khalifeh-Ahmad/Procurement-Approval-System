@@ -23,9 +23,11 @@ const VISIBLE_TO_REQUESTER =
 /**
  * Approve with an optional comment, or reject with a required reason. Each button appears only
  * when `allowed_actions` lists it; the API checks the role and the state again. One decision at a
- * time: while one is being sent, both buttons are disabled. On a 409/404, or a 403
- * NOT_ASSIGNED_MANAGER, the decision was not recorded: the caller loads the latest request. Nothing is ever resent, and the other decision
- * is never tried in its place.
+ * time: while one is being sent, both buttons are disabled. The body names the approval level on
+ * screen, so a decision meant for one level is never recorded at another. On a 409/404, or a 403
+ * NOT_ASSIGNED_MANAGER, the decision was not recorded: the caller loads the latest request, and any
+ * form it still offers starts empty. Nothing is ever resent, and the other decision is never tried
+ * in its place.
  */
 export function DecisionForms({
   request,
@@ -44,7 +46,11 @@ export function DecisionForms({
   const [errors, setErrors] = useState<{ decision: Decision; fields: FieldErrors } | null>(null);
   const [problem, setProblem] = useState<unknown>(null);
 
-  if (!canApprove && !canReject) return null;
+  const approval = request.approval;
+  if (!approval || (!canApprove && !canReject)) return null;
+
+  const level = approval.current_level;
+  const approveLabel = approval.levels === 1 ? 'Approve' : level === 1 ? 'Approve (first of two)' : 'Approve (final approval)';
 
   async function decide(decision: Decision, event: FormEvent) {
     event.preventDefault();
@@ -56,13 +62,18 @@ export function DecisionForms({
       // Sent as typed; the API trims, stores a blank comment as null and refuses a blank reason.
       onDecided(
         decision === 'approve'
-          ? await api.approve(request.id, { comment: comment.trim() === '' ? null : comment })
-          : await api.reject(request.id, { reason }),
+          ? await api.approve(request.id, {
+              comment: comment.trim() === '' ? null : comment,
+              expected_approval_level: level,
+            })
+          : await api.reject(request.id, { reason, expected_approval_level: level }),
       );
     } catch (error) {
       // 403 NOT_ASSIGNED_MANAGER: the request was reassigned while this screen was open. Handled
       // like a stale screen: nothing was stored, the latest request is loaded, nothing is resent.
       if (isStale(error) || (error instanceof ApiError && error.code === 'NOT_ASSIGNED_MANAGER')) {
+        setComment('');
+        setReason('');
         onStale(error, { decision, text: decision === 'approve' ? comment : reason });
         return;
       }
@@ -79,7 +90,13 @@ export function DecisionForms({
   return (
     <section className="card stack" aria-labelledby="decide-heading">
       <h2 id="decide-heading">Your decision</h2>
-      <p className="muted">There is one decision. Once recorded, it is final and cannot be changed.</p>
+      <p className="muted">
+        {approval.levels === 1
+          ? 'There is one decision. Once recorded, it is final and cannot be changed.'
+          : level === 1
+            ? `This is approval 1 of 2. Approving passes the request to ${approval.second_manager?.name} for the final approval; rejecting is final. Neither can be undone.`
+            : 'This is approval 2 of 2, the final approval. Once recorded, your decision is final and cannot be changed.'}
+      </p>
       <ProblemNotice error={problem} />
 
       <div className="decision-forms">
@@ -102,7 +119,7 @@ export function DecisionForms({
             </div>
             <div className="actions">
               <button type="submit" className="button" disabled={pending !== null}>
-                {pending === 'approve' ? 'Approving…' : 'Approve'}
+                {pending === 'approve' ? 'Approving…' : approveLabel}
               </button>
             </div>
           </form>
