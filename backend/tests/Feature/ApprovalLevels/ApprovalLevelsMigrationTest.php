@@ -15,8 +15,8 @@ use RuntimeException;
 use Tests\TestCase;
 
 /**
- * The two approval-level migrations against existing data: rolled back to the schema before them,
- * then migrated up again. DDL commits implicitly in MySQL, so the data is committed
+ * The two approval-level migrations against existing data: rolled back to the schema before them
+ * (with every newer migration), then migrated up again. DDL commits implicitly in MySQL, so the data is committed
  * (DatabaseTruncation, not RefreshDatabase) and tearDown restores the full schema and empties the
  * tables for the tests after this one.
  */
@@ -51,10 +51,16 @@ class ApprovalLevelsMigrationTest extends TestCase
 
     private function rollBackApprovalLevels(): void
     {
-        // --step 2 must reach exactly these two migrations: fail loudly once a newer one exists.
-        $this->assertSame(self::MIGRATIONS, DB::table('migrations')->orderByDesc('id')->limit(2)->pluck('migration')->all());
+        // These requests are older than departments: with one, the newer migration would refuse to roll back.
+        DB::table('purchase_requests')->whereNotIn('status', ['DRAFT', 'SUBMITTED'])->update(['department_id' => null]);
 
-        Artisan::call('migrate:rollback', ['--step' => 2, '--force' => true]);
+        // Newest first, as migrate:rollback takes them: every newer migration, then exactly these two.
+        $applied = DB::table('migrations')->orderByDesc('batch')->orderByDesc('migration')->pluck('migration');
+        $newer = $applied->search(self::MIGRATIONS[0]);
+        $this->assertIsInt($newer, 'The approval-level migrations are not applied.');
+        $this->assertSame(self::MIGRATIONS, $applied->slice($newer, 2)->values()->all());
+
+        Artisan::call('migrate:rollback', ['--step' => $newer + 2, '--force' => true]);
     }
 
     private function migrateUp(): void
@@ -110,9 +116,9 @@ class ApprovalLevelsMigrationTest extends TestCase
             $this->assertSame($none, array_intersect_key($this->row($request), $none), "request {$request->id}");
         }
 
-        // Every other column, updated_at included, is unchanged.
+        // Every other column, updated_at included, is unchanged (department_id came back with a newer migration).
         $after = DB::table('purchase_requests')->orderBy('id')->get()
-            ->map(fn ($row) => array_diff_key((array) $row, array_flip(self::REQUEST_COLUMNS)))->all();
+            ->map(fn ($row) => array_diff_key((array) $row, array_flip([...self::REQUEST_COLUMNS, 'department_id'])))->all();
         $this->assertSame($before['requests'], $after);
 
         // The old decision is not rewritten: no level stored, and it counts as the level-1 decision.

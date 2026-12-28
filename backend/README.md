@@ -1,6 +1,6 @@
 # Procurement & Approval System — Laravel API
 
-Slice 1: session auth, Employee drafts and submission. Slice 2: Procurement suppliers and quotations on SUBMITTED requests. Slice 3: forwarding to the Manager. Slice 4: Manager approve/reject (one decision level). Slice 8: one responsible Manager per forwarded request (chosen when forwarding, reassigned only by Procurement, audited). Slice 10: two approvals, by two different Managers, when the selected amount reaches a demo threshold. See `../docs/api-contract.md`.
+Slice 1: session auth, Employee drafts and submission. Slice 2: Procurement suppliers and quotations on SUBMITTED requests. Slice 3: forwarding to the Manager. Slice 4: Manager approve/reject (one decision level). Slice 8: one responsible Manager per forwarded request (chosen when forwarding, reassigned only by Procurement, audited). Slice 10: two approvals, by two different Managers, when the selected amount reaches a demo threshold. Slice 11 (in progress): every Employee has a department, copied to the request at submission. See `../docs/api-contract.md`.
 
 ## Local setup
 
@@ -124,12 +124,16 @@ recreate `procurement` as a MySQL administrator, then run `php artisan migrate -
 
 Seeded by `DevUserSeeder` only when `APP_ENV` is `local` or `testing`. Fictional, not for production.
 
-| Role | Email | Password |
-|---|---|---|
-| EMPLOYEE | employee@procurement.test | password |
-| PROCUREMENT | procurement@procurement.test | password |
-| MANAGER | manager@procurement.test | password |
-| MANAGER | manager2@procurement.test | password |
+| Role | Email | Password | Department |
+|---|---|---|---|
+| EMPLOYEE | employee@procurement.test | password | Operations |
+| PROCUREMENT | procurement@procurement.test | password | — |
+| MANAGER | manager@procurement.test | password | — |
+| MANAGER | manager2@procurement.test | password | — |
+
+`DevUserSeeder` first runs `DepartmentSeeder`, which adds the sample departments Operations, Marketing and IT if they are
+missing. On a database that already had Employees, the migration puts them in a department "General"; `php artisan db:seed`
+then moves the dev Employee to Operations. Requests already SUBMITTED stay on General.
 
 The second Manager ("Dev Manager Two") exists so that assignment can be tried locally. To add only that account
 to an existing development database, leaving every other user and request as it is (idempotent):
@@ -158,6 +162,7 @@ in integer cents, and never converts between currencies.
 | Who may call a route (role → 403) | `routes/api.php` + `app/Http/Middleware/EnsureRole.php` |
 | What a user may see (→ 404) | `PurchaseRequest::scopeVisibleTo()` / `resolveRouteBinding()` |
 | Input shape (→ 422) | `app/Http/Requests/*` |
+| The department a request belongs to | `app/Actions/SubmitRequest.php` (copied from the owner), `database/seeders/DepartmentSeeder.php` |
 | State rules (→ 409), submit completeness and currency match (→ 422), audit, `quotation_revision` | `app/Actions/*` (one transaction, row lock) |
 | Role-specific response shapes | `app/Http/Resources/Employee/*`, `app/Http/Resources/Staff/*` |
 | How many approvals an amount needs | `config/procurement.php` (`approval_thresholds`) + `app/Support/ApprovalPolicy.php` |

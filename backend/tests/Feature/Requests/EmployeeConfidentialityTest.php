@@ -24,7 +24,7 @@ class EmployeeConfidentialityTest extends TestCase
         'forwarding_snapshot', 'restricted_details', 'owner', 'owner_id', 'actor', 'actor_id',
         'assigned_manager', 'assigned_manager_id', 'previous_manager', 'previous_manager_id', 'assignment', 'reason',
         'approval', 'approval_policy', 'approval_level', 'approval_levels', 'approval_levels_if_selected',
-        'current_level', 'current_approval_level', 'threshold', 'approval_threshold', 'second_manager', 'second_manager_id',
+        'department', 'department_id', 'current_level', 'current_approval_level', 'threshold', 'approval_threshold', 'second_manager', 'second_manager_id',
     ];
 
     public function test_employee_detail_has_exactly_the_allowed_keys(): void

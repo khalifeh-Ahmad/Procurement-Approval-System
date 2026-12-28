@@ -102,6 +102,16 @@ describe('ProcurementRequestDetail', () => {
     expect(screen.getByRole('region', { name: 'History' })).toHaveTextContent('by Dev Employee (Employee)');
   });
 
+  it.each([
+    [{ id: 1, name: 'Operations' }, 'DepartmentOperations'],
+    [null, 'DepartmentNot recorded'],
+  ])('shows the department %o in the details', async (department, text) => {
+    vi.mocked(api.getStaffRequest).mockResolvedValue(staffRequest({ department }));
+    render(<ProcurementRequestDetail id={42} />);
+
+    expect(await screen.findByRole('region', { name: 'Details' })).toHaveTextContent(text);
+  });
+
   it('offers no forwarding until the backend lists it (no quotations yet)', async () => {
     vi.mocked(api.getStaffRequest).mockResolvedValue(staffRequest());
     render(<ProcurementRequestDetail id={42} />);

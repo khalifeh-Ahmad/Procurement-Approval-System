@@ -78,6 +78,8 @@ export function ProcurementRequestDetail({ id }: { id: number }) {
             <dl className="details">
               <dt>Requested by</dt>
               <dd>{request.owner.name}</dd>
+              <dt>Department</dt>
+              <dd>{request.department?.name ?? <span className="muted">Not recorded</span>}</dd>
               <dt>Currency</dt>
               <dd>{request.currency ?? <span className="muted">Not set</span>}</dd>
               <dt>Justification</dt>

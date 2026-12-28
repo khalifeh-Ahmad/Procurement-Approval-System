@@ -42,6 +42,9 @@ Source of truth together with MVP requirements (revision 2) and the conceptual d
 | 2.2 | Staff shapes gain `approval`, `approval_policy`, `approval_levels_if_selected`, `approval_level` and three `forwarding_snapshot` fields (§3.2–§3.4). |
 | 2.2 | Overview: a Manager's `needs_action` is exactly `actionable_for=me`. At level 2, `waiting_since` is the time of the first approval, not of forwarding. Items gain `approval_level`. A first approval is not counted as an approval (§2.6). |
 | 2.2 | The Employee sees the LEVEL_1_APPROVED event and its comment, nothing else about levels. Accepted: an Employee who knows the policy can infer from that event that the amount is at or above the threshold (§5). |
+| 2.3 | Every Employee has a department. Submitting copies it to the request, where it never changes (§2.2). No new input, error code or endpoint. |
+| 2.3 | The staff detail gains `department` (`{ id, name }` or `null`, §3.2). It is not in staff list rows, and Employee responses do not change (§5). |
+| 2.3 | Database backstops for departments (§7). At the schema change, existing Employees joined a department "General" and SUBMITTED requests got their owner's; requests already forwarded or decided keep `null`. |
 
 ## Conventions
 
@@ -146,6 +149,9 @@ or, once decided, the level that gave it.
 | `POST /api/requests` | → DRAFT | optional, same shape as PUT | 201 Employee detail | 403 `FORBIDDEN_ROLE` (AC0.2), 422 |
 | `PUT /api/requests/{id}` | DRAFT | `{ title, justification, currency, items: [ { description, quantity } ] }` — all keys present, values may be null, `items` fully replaces and may be empty | 200 Employee detail | 403, 404 (not owner / N1), 422, 409 `REQUEST_NOT_DRAFT` |
 | `POST /api/requests/{id}/submit` | DRAFT → SUBMITTED | — | 200 Employee detail | 403, 404, 409 `REQUEST_NOT_DRAFT` (N10, N26), 422 `SUBMISSION_INCOMPLETE` listing every problem (AC1.2) |
+
+Submitting also stores the Employee's department at that moment on the request (v2.3). Moving the Employee to another
+department later does not change it. The Employee neither sends the department nor sees it in any response.
 
 ### 2.3 Procurement
 
@@ -335,7 +341,7 @@ appear, not even as a count.
 ```
 
 Absent by design (not null): `quotations`, `quotation_revision`, `forwarding`, any supplier/amount/reason, `owner`, actor
-names, and (v2.2) `approval`, `approval_policy`, `approval_level` and anything else about levels, thresholds or Managers.
+names, (v2.3) `department`, and (v2.2) `approval`, `approval_policy`, `approval_level` and anything else about levels, thresholds or Managers.
 
 On a two-level request the history also gains the first approval, with the same six keys. Until the final decision `status`
 stays PENDING_APPROVAL and `decision` stays `null`:
@@ -357,6 +363,7 @@ stays PENDING_APPROVAL and `decision` stays `null`:
     "currency": "EUR",
     "status": "SUBMITTED",
     "owner": { "id": 1, "name": "Employee E" },
+    "department": { "id": 1, "name": "Operations" },
     "assigned_manager": null,
     "approval": null,
     "approval_policy": { "amount": "10000.00", "currency": "EUR" },
@@ -384,6 +391,9 @@ stays PENDING_APPROVAL and `decision` stays `null`:
 
 `forward` appears only while the request has at least one quotation; with none, `allowed_actions` is
 `["add_quotation", "update_quotation", "delete_quotation"]`. Managers get `[]` on a SUBMITTED request.
+
+`department` (v2.3) is the owner's department when the request was submitted, in every staff detail whatever the status. It is
+`null` only on requests forwarded before departments existed.
 
 `approval_policy` (the threshold forwarding would apply now) and each quotation's `approval_levels_if_selected` (1 or 2) are
 set only while the request is SUBMITTED, otherwise `null`. They let the form ask for a second Manager without comparing
@@ -691,7 +701,7 @@ Refused attempts are never business-audited (AC5.3).
 
 State is checked only under the row lock, never in a policy, to avoid time-of-check/time-of-use races.
 Employee resources are explicit allow-lists; employee queries never load quotation data, and select only
-employee-safe columns of `purchase_requests` and `audit_entries` (never `selected_quotation_id`,
+employee-safe columns of `purchase_requests` and `audit_entries` (never `department_id`, `selected_quotation_id`,
 `recommendation_reason`, `assigned_manager_id`, the approval-level columns or the audit snapshot, reason, Manager and level
 columns). Both Manager
 assignment events reach the Employee as one generic `MANAGER_ASSIGNMENT_CHANGED` history entry (`actor_role`, time,
@@ -812,6 +822,16 @@ Approval-level backstops (MySQL; the schema shipped before the workflow, which u
 - Not enforced by the database: that `approval_levels` matches the selected amount and threshold, that a level-2 decision follows
   a LEVEL_1_APPROVED, that the decider is that level's Manager, and that the level-1 Manager stays unchanged after approving
   (other tables or rows, or a previous value). The actions check all of these under the request row lock.
+
+Department backstops (MySQL, v2.3):
+
+- `users.department_id` and `purchase_requests.department_id` reference `departments` (restrict), so a department in use cannot
+  be deleted. Department names are unique.
+- A CHECK on `users`: an EMPLOYEE has a department. Other roles may have none.
+- A CHECK on `purchase_requests`: DRAFT has no department, SUBMITTED has one; PENDING_APPROVAL/APPROVED/REJECTED may have none,
+  because requests forwarded before v2.3 have none.
+- Not enforced by the database: that the department was the owner's at submission, and that it never changes afterwards. Only
+  the submit action writes it, under the request row lock.
 
 ## 8. Open ambiguities
 

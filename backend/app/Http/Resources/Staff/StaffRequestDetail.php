@@ -13,7 +13,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * Procurement/Manager request detail (AC6.3). `assigned_manager`, `approval`, `approval_policy`,
+ * Procurement/Manager request detail (AC6.3). `department`, `assigned_manager`, `approval`, `approval_policy`,
  * `forwarding`, every `approval_level` and each history entry's `forwarding_snapshot` and `assignment`
  * are staff-only (AC6.2).
  *
@@ -31,7 +31,7 @@ class StaffRequestDetail extends JsonResource
     public static function for(PurchaseRequest $purchaseRequest): self
     {
         return new self($purchaseRequest->load([
-            'owner', 'assignedManager', 'secondManager', 'items', 'quotations',
+            'owner', 'department', 'assignedManager', 'secondManager', 'items', 'quotations',
             'auditEntries.actor', 'auditEntries.previousManager', 'auditEntries.assignedManager',
         ]));
     }
@@ -51,6 +51,8 @@ class StaffRequestDetail extends JsonResource
             'currency' => $this->currency,
             'status' => $this->status->value,
             'owner' => ['id' => $this->owner->id, 'name' => $this->owner->name],
+            // The owner's department when submitting. Null: forwarded before departments existed.
+            'department' => $this->department === null ? null : ['id' => $this->department->id, 'name' => $this->department->name],
             'assigned_manager' => $this->userRef($this->assignedManager),
             'approval' => $this->approval_levels === null ? null : [
                 'levels' => $this->approval_levels,

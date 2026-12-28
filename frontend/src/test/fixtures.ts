@@ -62,6 +62,7 @@ export function staffRequest(overrides: Partial<StaffRequestDetail> = {}): Staff
     currency: 'EUR',
     status: 'SUBMITTED',
     owner: { id: 1, name: 'Dev Employee' },
+    department: { id: 1, name: 'Operations' },
     assigned_manager: null,
     approval: null,
     approval_policy: { amount: '10000.00', currency: 'EUR' },

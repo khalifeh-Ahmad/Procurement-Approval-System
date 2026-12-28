@@ -18,16 +18,17 @@ class PurchaseRequest extends Model
     // Nothing is mass-assignable: the domain actions set every column explicitly.
     protected $guarded = ['*'];
 
-    // Staff-only forwarding, assignment and approval-level data (AC6.2): never serialised by accident.
+    // Staff-only department, forwarding, assignment and approval-level data (AC6.2): never serialised by accident.
     // (The number of levels would tell an Employee that the amount is above the threshold.)
     protected $hidden = [
-        'selected_quotation_id', 'recommendation_reason', 'assigned_manager_id',
+        'department_id', 'selected_quotation_id', 'recommendation_reason', 'assigned_manager_id',
         'approval_levels', 'current_approval_level', 'approval_threshold', 'second_manager_id',
     ];
 
     protected function casts(): array
     {
         return [
+            'department_id' => 'integer',
             'status' => RequestStatus::class,
             'quotation_revision' => 'integer',
             'selected_quotation_id' => 'integer',
@@ -40,8 +41,8 @@ class PurchaseRequest extends Model
     }
 
     /**
-     * The only columns Employee reads select (AC6.2): never the selection, the recommendation reason
-     * or the assigned Manager.
+     * The only columns Employee reads select (AC6.2): never the department, the selection, the
+     * recommendation reason or the assigned Manager.
      * With Model::shouldBeStrict, touching any other attribute on an Employee read throws.
      */
     public const EMPLOYEE_COLUMNS = ['id', 'owner_id', 'title', 'justification', 'currency', 'status', 'created_at', 'updated_at'];
@@ -49,6 +50,15 @@ class PurchaseRequest extends Model
     public function owner(): BelongsTo
     {
         return $this->belongsTo(User::class, 'owner_id');
+    }
+
+    /**
+     * The owner's department when the request was submitted (staff-only); it stays when the owner moves.
+     * NULL on a DRAFT, and on requests forwarded before departments existed.
+     */
+    public function department(): BelongsTo
+    {
+        return $this->belongsTo(Department::class);
     }
 
     /**

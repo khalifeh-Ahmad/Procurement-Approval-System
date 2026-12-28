@@ -198,6 +198,8 @@ export interface StaffRequestDetail {
   currency: string | null;
   status: RequestStatus;
   owner: { id: number; name: string };
+  /** The owner's department when submitting. Null: forwarded before departments existed. */
+  department: { id: number; name: string } | null;
   /** The level-1 Manager (the one who approved, once level 1 has). Null before forwarding and on legacy requests. */
   assigned_manager: UserRef | null;
   /** Null before forwarding. `threshold` is the one frozen at forwarding; null on older requests (one level). */

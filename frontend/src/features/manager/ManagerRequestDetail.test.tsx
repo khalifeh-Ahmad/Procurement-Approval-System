@@ -54,6 +54,15 @@ describe('ManagerRequestDetail', () => {
     expect(screen.getByRole('region', { name: 'History' })).toHaveTextContent(/Forwarded for approval\s*by Dev Procurement/);
   });
 
+  it.each([
+    [{ id: 1, name: 'Operations' }, 'DepartmentOperations'],
+    [null, 'DepartmentNot recorded'],
+  ])('shows the department %o in the details', async (department, text) => {
+    await renderPending(pendingRequest({ department }));
+
+    expect(screen.getByRole('region', { name: 'Details' })).toHaveTextContent(text);
+  });
+
   it('says beside both note fields, before submission, that the Employee will see the text', async () => {
     await renderPending();
 
