@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api/endpoints';
 import type { User } from '@/lib/api/types';
 import { SessionProvider } from '@/lib/session/SessionProvider';
-import { employee, managerUser, procurementUser } from '@/test/fixtures';
+import { employee, financeUser, managerUser, procurementUser } from '@/test/fixtures';
 import { navigationMock, resetNavigation } from '@/test/navigation';
 import { AppHeader } from './AppHeader';
 
@@ -48,10 +48,13 @@ describe('AppHeader', () => {
     expect(screen.getByRole('link', { name: 'Procurement' })).toHaveAttribute('href', home);
   });
 
-  it('gives an Employee no navigation', async () => {
-    await renderHeader(employee, '/requests');
+  it.each([
+    [employee, '/requests'],
+    [financeUser, '/finance'],
+  ])('gives $role no navigation, and the brand leads to its start screen', async (user, home) => {
+    await renderHeader(user, home);
 
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Procurement' })).toHaveAttribute('href', '/requests');
+    expect(screen.getByRole('link', { name: 'Procurement' })).toHaveAttribute('href', home);
   });
 });

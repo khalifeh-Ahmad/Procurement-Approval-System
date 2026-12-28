@@ -1,7 +1,7 @@
 # Procurement & Approval System
 
-A purchase request workflow for three roles. An Employee asks for something, Procurement collects quotations and
-recommends one, and one or two Managers decide, depending on the amount.
+A purchase request workflow. An Employee asks for something, Procurement collects quotations and recommends one, and
+one or two Managers decide, depending on the amount. A Finance role maintains department budgets.
 
 It is a portfolio project: a Next.js frontend, a Laravel API and a MySQL database. It runs locally with fictional
 accounts; there is no hosted demo.
@@ -23,6 +23,7 @@ Each user has exactly one role.
 | **Employee** | Creates, edits and submits their own requests | Only their own requests: status, history and the Managers' comments. The API never sends them quotations, amounts, the recommendation or staff names |
 | **Procurement** | Maintains suppliers, records quotations, recommends one and forwards the request to the Managers. Can replace a Manager who has not decided yet | Every request that is no longer a draft |
 | **Manager** | Approves or rejects a request when it is their turn | The same requests, read-only unless it is their turn |
+| **Finance** | Sets one budget per department, year and currency, always with a reason. In the API only so far: there are no screens yet, and requests are not checked against budgets | Budgets and their changes, no requests |
 
 Procurement and Managers start on an overview of what is waiting for them, monthly activity and approved value per currency.
 

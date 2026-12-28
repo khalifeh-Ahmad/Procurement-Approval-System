@@ -1,6 +1,6 @@
 # Procurement & Approval System — Laravel API
 
-Slice 1: session auth, Employee drafts and submission. Slice 2: Procurement suppliers and quotations on SUBMITTED requests. Slice 3: forwarding to the Manager. Slice 4: Manager approve/reject (one decision level). Slice 8: one responsible Manager per forwarded request (chosen when forwarding, reassigned only by Procurement, audited). Slice 10: two approvals, by two different Managers, when the selected amount reaches a demo threshold. Slice 11 (in progress): every Employee has a department, copied to the request at submission. See `../docs/api-contract.md`.
+Slice 1: session auth, Employee drafts and submission. Slice 2: Procurement suppliers and quotations on SUBMITTED requests. Slice 3: forwarding to the Manager. Slice 4: Manager approve/reject (one decision level). Slice 8: one responsible Manager per forwarded request (chosen when forwarding, reassigned only by Procurement, audited). Slice 10: two approvals, by two different Managers, when the selected amount reaches a demo threshold. Slice 11 (in progress): every Employee has a department, copied to the request at submission; Finance maintains one budget per department, year and currency. Forwarding does not use the budgets yet. See `../docs/api-contract.md`.
 
 ## Local setup
 
@@ -130,6 +130,7 @@ Seeded by `DevUserSeeder` only when `APP_ENV` is `local` or `testing`. Fictional
 | PROCUREMENT | procurement@procurement.test | password | — |
 | MANAGER | manager@procurement.test | password | — |
 | MANAGER | manager2@procurement.test | password | — |
+| FINANCE | finance@procurement.test | password | — |
 
 `DevUserSeeder` first runs `DepartmentSeeder`, which adds the sample departments Operations, Marketing and IT if they are
 missing. On a database that already had Employees, the migration puts them in a department "General"; `php artisan db:seed`
@@ -165,6 +166,8 @@ in integer cents, and never converts between currencies.
 | The department a request belongs to | `app/Actions/SubmitRequest.php` (copied from the owner), `database/seeders/DepartmentSeeder.php` |
 | State rules (→ 409), submit completeness and currency match (→ 422), audit, `quotation_revision` | `app/Actions/*` (one transaction, row lock) |
 | Role-specific response shapes | `app/Http/Resources/Employee/*`, `app/Http/Resources/Staff/*` |
+| Budgets: create, change the amount, record who and why | `app/Actions/CreateBudget.php`, `ChangeBudgetAmount.php` (one transaction, budget row lock), `app/Models/BudgetChange.php` |
+| Money input rule, comparing and subtracting in integer cents | `app/Support/Money.php` |
 | How many approvals an amount needs | `config/procurement.php` (`approval_thresholds`) + `app/Support/ApprovalPolicy.php` |
 | Who may decide now | `PurchaseRequest::currentApproverId()` / `scopeActionableFor()` |
 | Error envelope | `app/Exceptions/ApiErrorRenderer.php` |

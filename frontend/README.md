@@ -35,7 +35,8 @@ npm run dev                  # http://localhost:3000
 Open `http://localhost:3000`, not `127.0.0.1:3000`: the session and XSRF cookies are per host.
 Log in with a development account from `../backend/README.md` (Employee: `employee@procurement.test`,
 Procurement: `procurement@procurement.test`, Managers: `manager@procurement.test`, `manager2@procurement.test`).
-Employees land on their own requests; Procurement and Managers land on their Overview.
+Employees land on their own requests; Procurement and Managers land on their Overview. Finance
+(`finance@procurement.test`) lands on `/finance`, which only says that budget screens are not available yet.
 
 ## Checks
 
@@ -94,6 +95,7 @@ suite rebuilds it.
 | Employee screens | `src/features/requests/*`, routes in `src/app/(employee)/` |
 | Procurement screens | `src/features/procurement/*`, routes in `src/app/procurement/` |
 | Manager screens | `src/features/manager/*`, routes in `src/app/manager/` |
+| Finance landing page (no budget screens yet) | `src/app/finance/` |
 | Staff Overview and its chart | `src/features/staff/StaffOverview.tsx`, `OverviewChart.tsx` |
 | Shared staff list, history, loading | `src/features/staff/*` |
 | Design tokens and every style | `src/app/globals.css` |

@@ -9,7 +9,7 @@ import { ROLE_HOMES } from './homes';
 
 type NavItem = { href: string; label: string };
 
-// Employees have a single screen area, so no navigation.
+// Employees and Finance have a single screen area, so no navigation.
 const NAV: Partial<Record<Role, NavItem[]>> = {
   PROCUREMENT: [
     { href: '/procurement', label: 'Overview' },

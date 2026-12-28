@@ -43,6 +43,7 @@ class DepartmentSeederTest extends TestCase
                 'procurement@procurement.test' => null,
                 'manager@procurement.test' => null,
                 'manager2@procurement.test' => null,
+                'finance@procurement.test' => null,
             ], $this->departments(), $run);
         }
     }

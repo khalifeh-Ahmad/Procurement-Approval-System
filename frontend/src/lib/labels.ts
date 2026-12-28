@@ -28,6 +28,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   EMPLOYEE: 'Employee',
   PROCUREMENT: 'Procurement',
   MANAGER: 'Manager',
+  FINANCE: 'Finance',
 };
 
 export const STATUSES = Object.keys(STATUS_LABELS) as RequestStatus[];

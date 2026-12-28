@@ -1,7 +1,7 @@
-// Shapes from docs/api-contract.md. Only what the Employee, Procurement and Manager journeys read or send.
+// Shapes from docs/api-contract.md. Only what the Employee, Procurement, Manager and Finance journeys read or send.
 // Employee and staff shapes are separate types: Employee screens never receive staff fields.
 
-export type Role = 'EMPLOYEE' | 'PROCUREMENT' | 'MANAGER';
+export type Role = 'EMPLOYEE' | 'PROCUREMENT' | 'MANAGER' | 'FINANCE';
 
 export type RequestStatus = 'DRAFT' | 'SUBMITTED' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED';
 
@@ -319,4 +319,59 @@ export interface RejectInput {
   reason: string;
   /** As in ApproveInput. */
   expected_approval_level: ApprovalLevel;
+}
+
+// ---- Finance shapes, §2.7. No other role receives them. Every amount is a decimal string. ----
+
+export interface Department {
+  id: number;
+  name: string;
+}
+
+/** One department, calendar year (UTC) and currency. Budgets of different currencies are never added together. */
+export interface Budget {
+  id: number;
+  department: Department;
+  year: number;
+  currency: string;
+  /** The limit Finance set. */
+  amount: string;
+  reserved_amount: string;
+  /** Permission to buy, not money paid. */
+  approved_amount: string;
+  /** What is neither reserved nor approved, computed by the API. */
+  available_amount: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** The creation of a budget (`previous_amount` null) or a change of its amount. */
+export interface BudgetChange {
+  previous_amount: string | null;
+  new_amount: string;
+  reason: string;
+  changed_by: UserRef;
+  occurred_at: string;
+}
+
+/** `changes` is oldest first. */
+export interface BudgetDetail extends Budget {
+  changes: BudgetChange[];
+}
+
+export interface BudgetInput {
+  department_id: number | null;
+  /** The current or next UTC year. */
+  year: number | null;
+  currency: string | null;
+  amount: string | null;
+  reason: string;
+}
+
+/** Only the amount of a budget can change. */
+export interface BudgetAmountInput {
+  amount: string | null;
+  /** The amount this screen shows. A mismatch is 409 BUDGET_CHANGED. */
+  expected_amount: string;
+  reason: string;
 }

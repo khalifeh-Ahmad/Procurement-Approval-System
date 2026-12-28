@@ -31,6 +31,7 @@ class DevUserSeeder extends Seeder
             ['name' => 'Dev Manager', 'email' => 'manager@procurement.test', 'role' => Role::Manager],
             // A second Manager, so that assignment and "not your request" can be tried locally.
             ['name' => 'Dev Manager Two', 'email' => 'manager2@procurement.test', 'role' => Role::Manager],
+            ['name' => 'Dev Finance', 'email' => 'finance@procurement.test', 'role' => Role::Finance],
         ];
 
         foreach ($users as $user) {

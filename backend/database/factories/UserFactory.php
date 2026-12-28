@@ -41,4 +41,9 @@ class UserFactory extends Factory
     {
         return $this->state(['role' => Role::Manager]);
     }
+
+    public function finance(): static
+    {
+        return $this->state(['role' => Role::Finance]);
+    }
 }

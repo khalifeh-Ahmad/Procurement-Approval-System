@@ -39,6 +39,11 @@ abstract class TestCase extends BaseTestCase
         return User::factory()->manager()->create();
     }
 
+    protected function finance(): User
+    {
+        return User::factory()->finance()->create();
+    }
+
     /** A draft owned by $owner with the given items ([description, quantity] pairs). */
     protected function draftFor(User $owner, bool $complete = true, array $items = [['Laptop', 2]]): PurchaseRequest
     {

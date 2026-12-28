@@ -2,8 +2,10 @@
 
 use App\Http\Controllers\AssignmentController;
 use App\Http\Controllers\Auth\SessionController;
+use App\Http\Controllers\BudgetController;
 use App\Http\Controllers\CurrencyController;
 use App\Http\Controllers\DecisionController;
+use App\Http\Controllers\DepartmentController;
 use App\Http\Controllers\ForwardController;
 use App\Http\Controllers\ManagerController;
 use App\Http\Controllers\OverviewController;
@@ -20,9 +22,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/me', [SessionController::class, 'show']);
     Route::get('/currencies', CurrencyController::class);
 
-    // Reads: every role; scope and shape are decided by the backend from the user's role.
-    Route::get('/requests', [PurchaseRequestController::class, 'index']);
-    Route::get('/requests/{purchaseRequest}', [PurchaseRequestController::class, 'show']);
+    // Reads: every role but Finance; scope and shape are decided by the backend from the user's role.
+    Route::middleware('role:EMPLOYEE,PROCUREMENT,MANAGER')->group(function () {
+        Route::get('/requests', [PurchaseRequestController::class, 'index']);
+        Route::get('/requests/{purchaseRequest}', [PurchaseRequestController::class, 'show']);
+    });
 
     // The staff dashboard: same figures for Procurement and Managers, plus what waits for the caller.
     Route::get('/overview', OverviewController::class)->middleware('role:PROCUREMENT,MANAGER');
@@ -61,6 +65,15 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::middleware('role:MANAGER')->group(function () {
         Route::post('/requests/{purchaseRequest}/approve', [DecisionController::class, 'approve']);
         Route::post('/requests/{purchaseRequest}/reject', [DecisionController::class, 'reject']);
+    });
+
+    // Only Finance maintains budgets, and it has no request endpoint. Nothing deletes a budget.
+    Route::middleware('role:FINANCE')->group(function () {
+        Route::get('/departments', DepartmentController::class);
+        Route::get('/budgets', [BudgetController::class, 'index']);
+        Route::post('/budgets', [BudgetController::class, 'store']);
+        Route::get('/budgets/{budget}', [BudgetController::class, 'show']);
+        Route::patch('/budgets/{budget}', [BudgetController::class, 'update']);
     });
 });
 

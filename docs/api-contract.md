@@ -45,6 +45,9 @@ Source of truth together with MVP requirements (revision 2) and the conceptual d
 | 2.3 | Every Employee has a department. Submitting copies it to the request, where it never changes (§2.2). No new input, error code or endpoint. |
 | 2.3 | The staff detail gains `department` (`{ id, name }` or `null`, §3.2). It is not in staff list rows, and Employee responses do not change (§5). |
 | 2.3 | Database backstops for departments (§7). At the schema change, existing Employees joined a department "General" and SUBMITTED requests got their owner's; requests already forwarded or decided keep `null`. |
+| 2.4 | New role FINANCE, which maintains budgets (§2.7): `GET /api/departments`, `GET/POST /api/budgets`, `GET/PATCH /api/budgets/{id}`, for Finance only. New codes: 409 `BUDGET_EXISTS` (`details.budget_id`) and `BUDGET_CHANGED` (`details.current_amount`) (§4). |
+| 2.4 | Finance sees no requests: `GET /api/requests` and `GET /api/requests/{id}` now have a role list too, so Finance gets 403 `FORBIDDEN_ROLE` on every request, overview, Manager and supplier endpoint. Nothing changes for the other roles. |
+| 2.4 | Budgets do not affect requests yet: nothing is reserved, `forward` and the decisions are unchanged, and no request response mentions a budget. |
 
 ## Conventions
 
@@ -79,8 +82,12 @@ Source of truth together with MVP requirements (revision 2) and the conceptual d
 | | `POST /api/requests/{id}/assignment` | Assign or reassign the Manager of one approval level (PENDING_APPROVAL) |
 | Manager | `POST /api/requests/{id}/approve` | T3, or the first of two approvals |
 | | `POST /api/requests/{id}/reject` | T4 |
+| Finance | `GET /api/departments` | Departments to choose from |
+| | `GET /api/budgets`, `POST /api/budgets` | List and create budgets |
+| | `GET /api/budgets/{id}`, `PATCH /api/budgets/{id}` | One budget with its changes; change its amount |
 
-No endpoint edits/deletes audit entries, deletes drafts, cancels, or sends back.
+No endpoint edits/deletes audit entries, deletes drafts, cancels, or sends back. No endpoint deletes a budget, edits or
+deletes its recorded changes, or creates a department.
 
 ## 2. Error precedence (logical contract)
 
@@ -93,9 +100,10 @@ When more than one failure condition applies to a call, the response reflects th
    the request has moved on.
 3. 404 — resource does not exist or is not visible to the caller
 4. 422 — malformed input (shape, types, lengths, whitespace-only required text)
-5. 409 — current state, approval level, quotation revision or assignment conflicts (checked under the row lock)
+5. 409 — current state, approval level, quotation revision, assignment or budget conflicts (checked under the row lock; a
+   duplicate budget by the unique key)
 6. 422 — data-dependent rules (submission completeness, quotation belongs to request, zero quotations, currency mismatch,
-   the Managers chosen for each approval level)
+   the Managers chosen for each approval level, a budget amount below what is in use or unchanged)
 
 > This describes **which outcome a client observes**, not the order in which framework middleware,
 > form requests or services physically execute. Implementations may evaluate checks in any order
@@ -103,6 +111,7 @@ When more than one failure condition applies to a call, the response reflects th
 > verifies it in the session middleware stack, so a 419 can be returned before authentication is considered.)
 
 Visibility: an Employee sees only their own requests (including drafts). Procurement and Managers see every non-DRAFT request.
+Finance sees none.
 Visibility is not permission: every Manager can read every non-draft request, but only the Manager of its current approval
 level may decide it.
 
@@ -115,8 +124,8 @@ level may decide it.
 | `POST /api/logout` | authenticated | — | 204, session invalidated | 401, 419 |
 | `GET /api/me` | authenticated | — | 200 `{ data: { id, name, email, role } }` | 401 |
 | `GET /api/currencies` | authenticated | — | 200 `{ data: ["EUR","USD","GBP"] }` | 401 |
-| `GET /api/requests?status=&assigned_to=&approver=&actionable_for=&page=` | all | — | 200 role-shaped summaries; staff rows include `assigned_manager` (`{id,name}` or null) and `approval` (§2.1.1) | 401, 422 `VALIDATION_FAILED` on bad filter, or `assigned_to`/`approver`/`actionable_for` from a role that may not use that value |
-| `GET /api/requests/{id}` | all | — | 200 role-shaped detail | 401, 404 |
+| `GET /api/requests?status=&assigned_to=&approver=&actionable_for=&page=` | all but Finance | — | 200 role-shaped summaries; staff rows include `assigned_manager` (`{id,name}` or null) and `approval` (§2.1.1) | 401, 422 `VALIDATION_FAILED` on bad filter, or `assigned_to`/`approver`/`actionable_for` from a role that may not use that value, 403 `FORBIDDEN_ROLE` (Finance) |
+| `GET /api/requests/{id}` | all but Finance | — | 200 role-shaped detail | 401, 403 `FORBIDDEN_ROLE` (Finance), 404 |
 
 #### 2.1.1 Request list filters and the staff row
 
@@ -188,7 +197,7 @@ Under the request row lock, in this order (first failure wins):
 2. `expected_quotation_revision` ≠ current `quotation_revision` → 409 `QUOTATIONS_CHANGED`.
 3. The request has no quotations → 422 `NO_QUOTATIONS` (`errors.selected_quotation_id`).
 4. `selected_quotation_id` is not one of this request's quotations (another request's, or unknown) → 422 `VALIDATION_FAILED`, `errors.selected_quotation_id: ["The selected quotation does not belong to this request."]`.
-5. `assigned_manager_id` is not a user with the MANAGER role (unknown, Employee, Procurement) → 422 `VALIDATION_FAILED`, `errors.assigned_manager_id: ["The selected user is not a Manager."]`.
+5. `assigned_manager_id` is not a user with the MANAGER role (unknown, or another role) → 422 `VALIDATION_FAILED`, `errors.assigned_manager_id: ["The selected user is not a Manager."]`.
 
 Then, all 422 `VALIDATION_FAILED` on `errors.second_manager_id`:
 
@@ -287,7 +296,7 @@ Staff history entries gain `assignment`: `null`, or for these two events
 
 | Endpoint | Role | Body | Success | Failures |
 |---|---|---|---|---|
-| `GET /api/overview` | PROCUREMENT, MANAGER | — (no parameters) | 200, same shape for both roles (§3.5) | 401, 403 `FORBIDDEN_ROLE` (Employee) |
+| `GET /api/overview` | PROCUREMENT, MANAGER | — (no parameters) | 200, same shape for both roles (§3.5) | 401, 403 `FORBIDDEN_ROLE` (Employee, Finance) |
 
 Read-only. Every figure covers all non-draft requests, for both roles; only `needs_action` is personal. Drafts never
 appear, not even as a count.
@@ -307,6 +316,78 @@ appear, not even as a count.
     level, does not reset it.
   - `selected_amount`: the selected quotation's amount, `null` while none is selected (always on SUBMITTED).
   - `approval_level`: 1 or 2, the level awaiting the Manager; `null` for Procurement.
+
+### 2.7 Budgets (Finance)
+
+One budget is one department, one calendar year (UTC) and one currency. Budgets are never added, converted or used to cover
+each other. Forwarding does not use them yet (v2.4), so `reserved_amount` and `approved_amount` are always `"0.00"`.
+
+| Figure | Meaning |
+|---|---|
+| `amount` | The limit Finance set |
+| `reserved_amount` | Selected quotations of requests waiting for a Manager |
+| `approved_amount` | Selected quotations of approved requests: permission to buy, not money paid |
+| `available_amount` | `amount - reserved_amount - approved_amount`, never negative |
+
+| Endpoint | Role | Body | Success | Failures |
+|---|---|---|---|---|
+| `GET /api/departments` | FINANCE | — | 200 `{ data: [ { id, name } ] }`, every department, by name, not paginated | 403 |
+| `GET /api/budgets?year=&page=` | FINANCE | — | 200 budgets without `changes`, paginated: newest year first, then department name, currency. `year` is four digits; without it, every year. Page links keep it | 403, 422 `VALIDATION_FAILED` on bad `year`/`page` |
+| `GET /api/budgets/{id}` | FINANCE | — | 200 budget with `changes`, oldest first | 403, 404 |
+| `POST /api/budgets` | FINANCE | `{ department_id, year, currency, amount, reason }` | 201 budget with `changes`, and `Location` | 403, 422 `VALIDATION_FAILED`, 409 `BUDGET_EXISTS`. Any failure stores nothing. |
+| `PATCH /api/budgets/{id}` | FINANCE | `{ amount, expected_amount, reason }` | 200 budget with `changes` | 403, 404, 422 `VALIDATION_FAILED`, 409 `BUDGET_CHANGED`. Any failure stores nothing. |
+
+Input (422 `VALIDATION_FAILED`); every field is required:
+
+- `amount`, `expected_amount`: decimal strings under the same rule as a quotation's `total_amount`: greater than zero, at most
+  two decimals and ten digits before them, never a JSON number. They are compared by value: `"50000"` equals `"50000.00"`.
+- `department_id`: an existing department. `currency`: one of `GET /api/currencies`.
+- `year`: integer, the current or the next UTC year.
+- `reason`: string, at most 2000 characters, trimmed; whitespace-only is refused.
+
+**Create.** A second budget for the same department, year and currency is 409 `BUDGET_EXISTS`, with the existing one in
+`details.budget_id`. The database's unique key decides, so of two simultaneous creates one succeeds and the other gets this 409.
+
+**Change the amount.** Nothing else about a budget can change. A budget of a past year may still be changed. Under the budget
+row lock, in this order (first failure wins):
+
+1. `expected_amount` ≠ the current amount → 409 `BUDGET_CHANGED` (`details.current_amount`).
+2. `amount` below reserved + approved → 422 on `errors.amount`:
+   `"The amount cannot be below EUR 37500.00, which is already reserved or approved."` Exactly that amount is allowed.
+3. `amount` equal to the current one → 422 on `errors.amount`: `"The amount is already EUR 50000.00."`
+
+Creating a budget and changing its amount each record one entry in `changes`, in the same transaction.
+
+`GET /api/budgets/7` → 200:
+
+```json
+{
+  "data": {
+    "id": 7,
+    "department": { "id": 1, "name": "Operations" },
+    "year": 2027,
+    "currency": "EUR",
+    "amount": "60000.00",
+    "reserved_amount": "0.00",
+    "approved_amount": "0.00",
+    "available_amount": "60000.00",
+    "created_at": "2026-12-28T10:00:00Z",
+    "updated_at": "2026-12-29T09:30:00Z",
+    "changes": [
+      { "previous_amount": null, "new_amount": "50000.00", "reason": "Plan 2027", "changed_by": { "id": 5, "name": "Finance F" }, "occurred_at": "2026-12-28T10:00:00Z" },
+      { "previous_amount": "50000.00", "new_amount": "60000.00", "reason": "Two more hires", "changed_by": { "id": 5, "name": "Finance F" }, "occurred_at": "2026-12-29T09:30:00Z" }
+    ]
+  }
+}
+```
+
+```json
+{ "code": "BUDGET_EXISTS", "message": "This department already has a budget for that year and currency.", "details": { "budget_id": 7 } }
+```
+
+```json
+{ "code": "BUDGET_CHANGED", "message": "The budget amount has changed; review and retry.", "details": { "current_amount": "60000.00" } }
+```
 
 ## 3. Example JSON
 
@@ -674,14 +755,15 @@ Error envelope (never wrapped in `data`):
 { "code": "STABLE_CODE", "message": "Safe human-readable text", "errors": { "field": ["…"] }, "details": { "current_status": "…" } }
 ```
 
-`errors` only on 422; `details` only on 409 (`APPROVAL_LEVEL_CHANGED` adds `current_approval_level`). Clients branch on `code`.
+`errors` only on 422; `details` only on 409 (`APPROVAL_LEVEL_CHANGED` adds `current_approval_level`;
+the budget conflicts have only `budget_id` or `current_amount`, no `current_status`). Clients branch on `code`.
 
 | Status | Meaning | Codes |
 |---|---|---|
 | 401 | No valid session | `UNAUTHENTICATED` |
 | 403 | Role may never perform this action; login from a non-stateful origin; or a Manager deciding a request whose current approval level is not theirs | `FORBIDDEN_ROLE`, `STATEFUL_ORIGIN_REQUIRED`, `NOT_ASSIGNED_MANAGER` |
 | 404 | Does not exist **or** not visible (indistinguishable) | `NOT_FOUND` |
-| 409 | Valid input, but current state/level/revision/assignment forbids it; reload, never resend automatically | `REQUEST_NOT_DRAFT`, `QUOTATIONS_LOCKED`, `ALREADY_FORWARDED`, `QUOTATIONS_CHANGED`, `NOT_PENDING_APPROVAL`, `ALREADY_DECIDED`, `REQUEST_FINAL`, `ASSIGNMENT_CHANGED`, `APPROVAL_LEVEL_CHANGED` |
+| 409 | Valid input, but current state/level/revision/assignment/budget forbids it; reload, never resend automatically | `REQUEST_NOT_DRAFT`, `QUOTATIONS_LOCKED`, `ALREADY_FORWARDED`, `QUOTATIONS_CHANGED`, `NOT_PENDING_APPROVAL`, `ALREADY_DECIDED`, `REQUEST_FINAL`, `ASSIGNMENT_CHANGED`, `APPROVAL_LEVEL_CHANGED`, `BUDGET_EXISTS`, `BUDGET_CHANGED` |
 | 419 | CSRF token missing/expired (Laravel default) | `CSRF_TOKEN_MISMATCH` |
 | 422 | Fixable input problem | `VALIDATION_FAILED`, `SUBMISSION_INCOMPLETE`, `CURRENCY_MISMATCH`, `NO_QUOTATIONS` |
 | 429 | Login throttled | `TOO_MANY_ATTEMPTS` |
@@ -695,7 +777,8 @@ Refused attempts are never business-audited (AC5.3).
 
 1. `auth:sanctum` → 401.
 2. Role middleware per route group → 403.
-3. Scoped lookup (never bare `find`): Employee `owner_id = me`; staff `status <> DRAFT` → 404.
+3. Scoped lookup (never bare `find`): Employee `owner_id = me`; staff (Procurement, Manager) `status <> DRAFT`
+   → 404. Any other role finds nothing: Finance is refused at step 2, and would see no request without it.
 4. Form request validation → 422.
 5. Domain action in one transaction: lock row → state check (409) → data rules (422) → write → audit → commit.
 
@@ -742,7 +825,8 @@ calls the API, session store/lifetime, user provisioning (seeded only in MVP).
 
 **Business audit events: the five workflow steps CREATED, SUBMITTED, FORWARDED, APPROVED, REJECTED, (v2) the Manager
 assignment changes MANAGER_ASSIGNED and MANAGER_REASSIGNED, and (v2.2) the first of two approvals, LEVEL_1_APPROVED.**
-Draft edits, supplier changes, quotation create/edit/delete, login/logout and refused attempts create none.
+Draft edits, supplier changes, quotation create/edit/delete, login/logout and refused attempts create none. Budget changes
+are not request events either: they have their own append-only record, `budget_changes` (§2.7).
 
 | Endpoint | Transition | AC | Audit |
 |---|---|---|---|
@@ -756,6 +840,7 @@ Draft edits, supplier changes, quotation create/edit/delete, login/logout and re
 | `POST …/approve` at level 1 of 2 | PENDING_APPROVAL (unchanged), level 1 → 2 | v2.2 | LEVEL_1_APPROVED |
 | `POST …/reject` at any level | → REJECTED | AC4.1, AC4.2 | REJECTED |
 | `POST …/assignment` | PENDING_APPROVAL (unchanged) | v2 | MANAGER_ASSIGNED (no previous Manager) / MANAGER_REASSIGNED |
+| `POST /api/budgets`, `PATCH /api/budgets/{id}` | — | v2.4 | none (one `budget_changes` entry) |
 | login/logout | — | N7 | none |
 
 Each audit entry is written in the same transaction as its state change (AC5.2).
@@ -832,6 +917,16 @@ Department backstops (MySQL, v2.3):
   because requests forwarded before v2.3 have none.
 - Not enforced by the database: that the department was the owner's at submission, and that it never changes afterwards. Only
   the submit action writes it, under the request row lock.
+
+Budget backstops (MySQL, v2.4):
+
+- `budgets`: `UNIQUE(department_id, budget_year, currency)`; `department_id` references `departments` (restrict). A CHECK
+  requires `amount` above zero, `reserved_amount` and `approved_amount` at least zero, and their sum at most `amount`.
+- `budget_changes`: `budget_id` and `actor_id` reference `budgets` and `users` (restrict). CHECKs require a reason with a
+  non-whitespace character, and a `previous_amount` that is NULL (creation) or differs from `new_amount`.
+- `audit_entries.actor_role` does not accept FINANCE: Finance never acts on a request.
+- Not enforced by the database: that the actor has the FINANCE role, that every amount change has its `budget_changes` entry, and
+  that entries are never edited. The actions write both in one transaction, and the model refuses updates and deletes.
 
 ## 8. Open ambiguities
 

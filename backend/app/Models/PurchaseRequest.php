@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\RequestStatus;
+use App\Enums\Role;
 use Database\Factories\PurchaseRequestFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -101,15 +102,18 @@ class PurchaseRequest extends Model
     /**
      * The single visibility rule (AC6.1, AC6.3, N1, N6):
      * an Employee sees only their own requests (drafts included);
-     * Procurement and Managers see every request that is not a DRAFT.
+     * Procurement and Managers see every request that is not a DRAFT;
+     * any other role (Finance) sees none, even if a route forgets its role gate.
      * Visibility is not permission: only the Manager of the current level may decide (DecideRequest).
      */
     public function scopeVisibleTo(Builder $query, User $user): void
     {
         if ($user->role->isStaff()) {
             $query->where('status', '!=', RequestStatus::Draft->value);
-        } else {
+        } elseif ($user->role === Role::Employee) {
             $query->where('owner_id', $user->id);
+        } else {
+            $query->whereRaw('1 = 0');
         }
     }
 

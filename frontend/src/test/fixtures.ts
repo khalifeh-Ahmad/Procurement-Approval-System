@@ -28,6 +28,8 @@ export const procurementUser: User = {
   role: 'PROCUREMENT',
 };
 
+export const financeUser: User = { id: 5, name: 'Dev Finance', email: 'finance@procurement.test', role: 'FINANCE' };
+
 export function quotation(overrides: Partial<Quotation> = {}): Quotation {
   return {
     id: 700,
