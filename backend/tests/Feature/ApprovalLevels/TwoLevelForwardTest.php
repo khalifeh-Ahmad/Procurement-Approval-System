@@ -38,6 +38,7 @@ class TwoLevelForwardTest extends TestCase
     public function test_a_two_level_forward_freezes_the_policy_and_both_managers_and_audits_them(): void
     {
         $request = $this->quoted('10000.00');
+        $budget = $this->budgetFor($request);
         $quotationId = $request->quotations()->value('id');
 
         $data = $this->forward($request, $this->beta)->assertOk()->json('data');
@@ -55,6 +56,10 @@ class TwoLevelForwardTest extends TestCase
             'approval_threshold' => '10000.00',
             'assigned_manager_id' => $this->alpha->id,
             'assigned_manager_name' => 'Manager Alpha',
+            'budget_department_id' => $budget->department_id,
+            'budget_department_name' => $budget->department->name,
+            'budget_id' => $budget->id,
+            'budget_year' => now()->utc()->year,
             'currency' => 'EUR',
             'quotation_revision' => 1,
             'recommendation_reason' => 'Secret recommendation text',

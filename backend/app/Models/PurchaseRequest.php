@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\RequestStatus;
+use App\Enums\Role;
 use Database\Factories\PurchaseRequestFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -18,16 +19,18 @@ class PurchaseRequest extends Model
     // Nothing is mass-assignable: the domain actions set every column explicitly.
     protected $guarded = ['*'];
 
-    // Staff-only forwarding, assignment and approval-level data (AC6.2): never serialised by accident.
+    // Staff-only department, budget, forwarding, assignment and approval-level data (AC6.2): never serialised by accident.
     // (The number of levels would tell an Employee that the amount is above the threshold.)
     protected $hidden = [
-        'selected_quotation_id', 'recommendation_reason', 'assigned_manager_id',
+        'department_id', 'budget_id', 'selected_quotation_id', 'recommendation_reason', 'assigned_manager_id',
         'approval_levels', 'current_approval_level', 'approval_threshold', 'second_manager_id',
     ];
 
     protected function casts(): array
     {
         return [
+            'department_id' => 'integer',
+            'budget_id' => 'integer',
             'status' => RequestStatus::class,
             'quotation_revision' => 'integer',
             'selected_quotation_id' => 'integer',
@@ -40,8 +43,8 @@ class PurchaseRequest extends Model
     }
 
     /**
-     * The only columns Employee reads select (AC6.2): never the selection, the recommendation reason
-     * or the assigned Manager.
+     * The only columns Employee reads select (AC6.2): never the department, the budget, the
+     * selection, the recommendation reason or the assigned Manager.
      * With Model::shouldBeStrict, touching any other attribute on an Employee read throws.
      */
     public const EMPLOYEE_COLUMNS = ['id', 'owner_id', 'title', 'justification', 'currency', 'status', 'created_at', 'updated_at'];
@@ -49,6 +52,24 @@ class PurchaseRequest extends Model
     public function owner(): BelongsTo
     {
         return $this->belongsTo(User::class, 'owner_id');
+    }
+
+    /**
+     * The owner's department when the request was submitted (staff-only); it stays when the owner moves.
+     * NULL on a DRAFT, and on requests forwarded before departments existed.
+     */
+    public function department(): BelongsTo
+    {
+        return $this->belongsTo(Department::class);
+    }
+
+    /**
+     * The budget the request was forwarded against (staff-only), of the forwarding date's UTC year. NULL before
+     * forwarding, and on requests forwarded before budgets were used.
+     */
+    public function budget(): BelongsTo
+    {
+        return $this->belongsTo(Budget::class);
     }
 
     /**
@@ -91,15 +112,18 @@ class PurchaseRequest extends Model
     /**
      * The single visibility rule (AC6.1, AC6.3, N1, N6):
      * an Employee sees only their own requests (drafts included);
-     * Procurement and Managers see every request that is not a DRAFT.
+     * Procurement and Managers see every request that is not a DRAFT;
+     * any other role (Finance) sees none, even if a route forgets its role gate.
      * Visibility is not permission: only the Manager of the current level may decide (DecideRequest).
      */
     public function scopeVisibleTo(Builder $query, User $user): void
     {
         if ($user->role->isStaff()) {
             $query->where('status', '!=', RequestStatus::Draft->value);
-        } else {
+        } elseif ($user->role === Role::Employee) {
             $query->where('owner_id', $user->id);
+        } else {
+            $query->whereRaw('1 = 0');
         }
     }
 

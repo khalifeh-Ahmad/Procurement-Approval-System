@@ -9,7 +9,7 @@ use Tests\TestCase;
 
 /**
  * What an Employee learns about a two-level request: that there was a first approval, when, and its
- * comment. Never who, how many levels, the threshold, the amount, the supplier or the recommendation.
+ * comment. Never who, how many levels, the threshold, the amount, the supplier, the budget or the recommendation.
  */
 class TwoLevelConfidentialityTest extends TestCase
 {
@@ -24,14 +24,14 @@ class TwoLevelConfidentialityTest extends TestCase
     private const SECRETS = [
         'Confidential Supplier Ltd', '18400.55', '10000.00', 'Secret recommendation text', 'Secret leave reason',
         'Manager Alpha', 'Manager Beta', 'Manager Gamma', 'Procurement P', 'MANAGER_ASSIGNED', 'MANAGER_REASSIGNED',
-        'level"', 'levels', 'threshold', 'policy', 'second_manager',
+        'level"', 'levels', 'threshold', 'policy', 'second_manager', 'budget',
     ];
 
     /** Columns no Employee query may name, and tables it may not read. */
     private const STAFF_SQL = [
         'approval_level', 'current_approval_level', 'approval_threshold', 'second_manager_id', 'decision_level',
         'assigned_manager_id', 'previous_manager_id', 'restricted_details', 'selected_quotation_id', 'recommendation_reason',
-        '`quotations`', '`suppliers`',
+        '`quotations`', '`suppliers`', 'budget',
     ];
 
     protected function setUp(): void

@@ -36,11 +36,12 @@ trait BuildsApprovals
         $this->gamma = User::factory()->manager()->create(['name' => 'Manager Gamma']);
     }
 
-    /** A SUBMITTED request with its history and one quotation of $amount (revision 1). */
+    /** A SUBMITTED request with its history, one quotation of $amount (revision 1) and a budget to forward against. */
     protected function quoted(string $amount, string $currency = 'EUR'): PurchaseRequest
     {
         $request = $this->requestIn(RequestStatus::Submitted, $this->owner);
         $request->forceFill(['currency' => $currency])->save();
+        $this->budgetFor($request);
         AuditEntry::record($request, AuditEvent::Created, null, RequestStatus::Draft, $this->owner);
         AuditEntry::record($request, AuditEvent::Submitted, RequestStatus::Draft, RequestStatus::Submitted, $this->owner);
 

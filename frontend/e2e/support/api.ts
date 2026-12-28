@@ -1,5 +1,6 @@
 import { request, type APIRequestContext } from '@playwright/test';
 import { API_URL, FRONTEND_URL } from '../../playwright.config';
+import type { Budget } from '../../src/lib/api/types';
 
 // Arranges data the Employee screens cannot create (quotations, forwarding, decisions) by
 // calling the real API as Procurement / Manager, through the same Sanctum cookie + CSRF flow.
@@ -11,6 +12,7 @@ export const accounts = {
   manager: 'manager@procurement.test',
   manager2: 'manager2@procurement.test',
   manager3: 'manager3@procurement.test', // E2eThirdManagerSeeder: exists only in this suite's database
+  finance: 'finance@procurement.test',
 };
 
 /** The Managers' names, as seeded. */
@@ -126,4 +128,33 @@ export const clearInbox = (email: string) =>
         });
       }
     }
+  });
+
+/** Money as whole cents, from the API's two-decimal strings. */
+export const cents = (amount: string) => Number(amount.replace('.', ''));
+
+/** The budget every EUR request of the Employee draws on: Operations, this UTC year (E2eBudgetSeeder). */
+export async function eurBudget(finance: ApiSession): Promise<Budget> {
+  const year = new Date().getUTCFullYear();
+  const budgets: Budget[] = (await finance.call('GET', `/api/budgets?year=${year}`)).data;
+  const found = budgets.find((b) => b.department.name === 'Operations' && b.currency === 'EUR');
+  if (!found) throw new Error(`No Operations EUR budget for ${year}`);
+  return found;
+}
+
+/** The amount to allocate so that exactly `available` is left. Earlier runs have used some of this budget. */
+export function amountLeaving(budget: Budget, available: string): string {
+  const total = cents(budget.reserved_amount) + cents(budget.approved_amount) + cents(available);
+  return `${Math.trunc(total / 100)}.${String(total % 100).padStart(2, '0')}`;
+}
+
+/** What E2eBudgetSeeder guarantees. A spec that lowers the budget sets it back to this in afterEach. */
+export const PLENTY = '1000000.00';
+
+export const setAvailable = (available: string) =>
+  as(accounts.finance, async (finance) => {
+    const budget = await eurBudget(finance);
+    const amount = amountLeaving(budget, available);
+    if (amount === budget.amount) return; // the API refuses a change to the same amount
+    await finance.call('PATCH', `/api/budgets/${budget.id}`, { amount, expected_amount: budget.amount, reason: 'Browser tests' });
   });

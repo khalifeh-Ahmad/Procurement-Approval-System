@@ -2,12 +2,14 @@
 
 namespace Database\Seeders;
 
+use App\Actions\CreateBudget;
 use App\Actions\CreateDraft;
 use App\Actions\CreateQuotation;
 use App\Actions\DecideRequest;
 use App\Actions\ForwardRequest;
 use App\Actions\SubmitRequest;
 use App\Enums\RequestStatus;
+use App\Models\Budget;
 use App\Models\Supplier;
 use App\Models\User;
 use App\Support\ApprovalPolicy;
@@ -20,8 +22,11 @@ use RuntimeException;
 /**
  * About a year of fictional requests, so the Overview can be tried with full charts:
  *   php artisan db:seed --class=DemoDataSeeder
- * Adds to the database and changes nothing already in it. Every step runs the real action with the
- * clock set to a past date, so statuses, history and figures agree. A second run adds nothing.
+ * Adds to the database and changes nothing already in it, except that its requests use up an existing budget
+ * of the dev Employee's department. Every step runs the real action with the clock set to a past date, so
+ * statuses, history and figures agree. A second run adds nothing.
+ * Missing budgets are created. An existing one keeps its amount: if it is too small, forwarding is refused as
+ * usual and the whole run is rolled back.
  * Needs the accounts from DevUserSeeder. Refuses to run outside local/testing.
  */
 class DemoDataSeeder extends Seeder
@@ -33,6 +38,9 @@ class DemoDataSeeder extends Seeder
 
     /** How a demo supplier is recognised on a second run. */
     private const CONTACT = 'Fictional demo supplier';
+
+    /** Of each budget created here: far more than the demo requests of one currency add up to. */
+    private const BUDGET = '1000000.00';
 
     /** Months ago => requests submitted in that month and decided since. */
     private const DECIDED = [11 => 9, 10 => 13, 9 => 8, 8 => 15, 7 => 11, 6 => 6, 5 => 12, 4 => 17, 3 => 10, 2 => 14, 1 => 19];
@@ -85,6 +93,7 @@ class DemoDataSeeder extends Seeder
         CreateQuotation $quote,
         ForwardRequest $forward,
         DecideRequest $decide,
+        CreateBudget $createBudget,
     ): void {
         if (! app()->environment(['local', 'testing'])) {
             throw new RuntimeException('DemoDataSeeder only runs in the local or testing environment.');
@@ -97,18 +106,19 @@ class DemoDataSeeder extends Seeder
         }
 
         $users = User::query()->get()->keyBy('email');
-        foreach (['employee@procurement.test', 'procurement@procurement.test', ...array_keys(self::PENDING)] as $email) {
+        foreach (['employee@procurement.test', 'procurement@procurement.test', 'finance@procurement.test', ...array_keys(self::PENDING)] as $email) {
             if (! $users->has($email)) {
                 throw new RuntimeException("$email is missing: run DevUserSeeder first.");
             }
         }
         $employee = $users['employee@procurement.test'];
         $procurement = $users['procurement@procurement.test'];
+        $finance = $users['finance@procurement.test'];
 
         $clock = Carbon::getTestNow();
 
         try {
-            DB::transaction(function () use ($createDraft, $submit, $quote, $forward, $decide, $users, $employee, $procurement) {
+            DB::transaction(function () use ($createDraft, $submit, $quote, $forward, $decide, $createBudget, $users, $employee, $procurement, $finance) {
                 $timeline = $this->timeline(CarbonImmutable::now());
 
                 Carbon::setTestNow($timeline[0]['submitted']->subDays(2));
@@ -116,6 +126,18 @@ class DemoDataSeeder extends Seeder
                     fn (string $name) => Supplier::query()->create(['name' => $name, 'contact_details' => self::CONTACT]),
                     self::SUPPLIERS,
                 );
+
+                $years = array_unique(array_map(fn (array $step) => $step['forwarded']->year, array_filter($timeline, fn (array $step) => $step['forwarded'] !== null)));
+                foreach ($years as $year) {
+                    foreach (['EUR', 'USD', 'GBP'] as $currency) {
+                        if (! Budget::query()->of($employee->department_id, $year, $currency)->exists()) {
+                            $createBudget->handle($finance, [
+                                'department_id' => $employee->department_id, 'year' => $year, 'currency' => $currency,
+                                'amount' => self::BUDGET, 'reason' => 'Fictional demo budget.',
+                            ]);
+                        }
+                    }
+                }
 
                 foreach ($timeline as $i => $step) {
                     [$title, $item, $quantity, $cents] = self::REQUESTS[$i % count(self::REQUESTS)];

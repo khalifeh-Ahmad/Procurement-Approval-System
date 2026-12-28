@@ -1,7 +1,7 @@
-// Shapes from docs/api-contract.md. Only what the Employee, Procurement and Manager journeys read or send.
+// Shapes from docs/api-contract.md. Only what the Employee, Procurement, Manager and Finance journeys read or send.
 // Employee and staff shapes are separate types: Employee screens never receive staff fields.
 
-export type Role = 'EMPLOYEE' | 'PROCUREMENT' | 'MANAGER';
+export type Role = 'EMPLOYEE' | 'PROCUREMENT' | 'MANAGER' | 'FINANCE';
 
 export type RequestStatus = 'DRAFT' | 'SUBMITTED' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED';
 
@@ -129,6 +129,8 @@ export interface Quotation {
   currency: string;
   /** How many approvals forwarding this quotation would need. Null once the request is no longer SUBMITTED. */
   approval_levels_if_selected: ApprovalLevel | null;
+  /** Whether the available budget covers it; false without a budget. Null once the request is no longer SUBMITTED. */
+  fits_budget_if_selected: boolean | null;
   updated_at: string;
 }
 
@@ -153,6 +155,8 @@ export interface ForwardingSnapshot {
   approval_levels: ApprovalLevel | null;
   approval_threshold: string | null;
   second_manager: UserRef | null;
+  /** Where the amount was reserved; null on requests forwarded before budgets were used. */
+  budget: Pick<Budget, 'id' | 'department' | 'year'> | null;
 }
 
 /** Details of a MANAGER_ASSIGNED / MANAGER_REASSIGNED entry. Staff-only, the reason included. */
@@ -198,6 +202,13 @@ export interface StaffRequestDetail {
   currency: string | null;
   status: RequestStatus;
   owner: { id: number; name: string };
+  /** The owner's department when submitting. Null: forwarded before departments existed. */
+  department: { id: number; name: string } | null;
+  /**
+   * While SUBMITTED the budget forwarding would use now, afterwards the one it used, with its current figures.
+   * Null: none exists, or forwarded before budgets were used.
+   */
+  budget: Omit<Budget, 'created_at' | 'updated_at'> | null;
   /** The level-1 Manager (the one who approved, once level 1 has). Null before forwarding and on legacy requests. */
   assigned_manager: UserRef | null;
   /** Null before forwarding. `threshold` is the one frozen at forwarding; null on older requests (one level). */
@@ -317,4 +328,60 @@ export interface RejectInput {
   reason: string;
   /** As in ApproveInput. */
   expected_approval_level: ApprovalLevel;
+}
+
+// ---- Finance shapes, §2.7. Staff see the figures of one budget in the request detail (§3.2), Employees
+// nothing. Every amount is a decimal string. ----
+
+export interface Department {
+  id: number;
+  name: string;
+}
+
+/** One department, calendar year (UTC) and currency. Budgets of different currencies are never added together. */
+export interface Budget {
+  id: number;
+  department: Department;
+  year: number;
+  currency: string;
+  /** The limit Finance set. */
+  amount: string;
+  reserved_amount: string;
+  /** Permission to buy, not money paid. */
+  approved_amount: string;
+  /** What is neither reserved nor approved, computed by the API. */
+  available_amount: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** The creation of a budget (`previous_amount` null) or a change of its amount. */
+export interface BudgetChange {
+  previous_amount: string | null;
+  new_amount: string;
+  reason: string;
+  changed_by: UserRef;
+  occurred_at: string;
+}
+
+/** `changes` is oldest first. */
+export interface BudgetDetail extends Budget {
+  changes: BudgetChange[];
+}
+
+export interface BudgetInput {
+  department_id: number | null;
+  /** The current or next UTC year. */
+  year: number | null;
+  currency: string | null;
+  amount: string | null;
+  reason: string;
+}
+
+/** Only the amount of a budget can change. */
+export interface BudgetAmountInput {
+  amount: string | null;
+  /** The amount this screen shows. A mismatch is 409 BUDGET_CHANGED. */
+  expected_amount: string;
+  reason: string;
 }

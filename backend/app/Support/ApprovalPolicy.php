@@ -19,7 +19,7 @@ class ApprovalPolicy
     {
         $threshold = config('procurement.approval_thresholds')[$currency] ?? null;
 
-        if (! is_string($threshold) || self::cents($threshold) === 0) {
+        if (! is_string($threshold) || Money::cents($threshold) === 0) {
             throw new LogicException("No valid approval threshold is configured for $currency.");
         }
 
@@ -29,16 +29,6 @@ class ApprovalPolicy
     /** @return 1|2 */
     public static function levelsFor(string $amount, string $currency): int
     {
-        return self::cents($amount) >= self::cents(self::thresholdFor($currency)) ? 2 : 1;
-    }
-
-    /** "10000.00" -> 1000000. DECIMAL(12,2) amounts are far below the integer limit. */
-    private static function cents(string $decimal): int
-    {
-        if (preg_match('/^\d+\.\d{2}$/D', $decimal) !== 1) {
-            throw new LogicException("\"$decimal\" is not an amount with two decimals.");
-        }
-
-        return (int) str_replace('.', '', $decimal);
+        return Money::cents($amount) >= Money::cents(self::thresholdFor($currency)) ? 2 : 1;
     }
 }

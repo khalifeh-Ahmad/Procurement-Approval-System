@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * T1: DRAFT -> SUBMITTED (AC1.1). Writes the SUBMITTED audit entry in the same transaction (AC5.2).
+ * Copies the owner's department to the request, where it stays even if the owner moves later.
  * A second submit finds status SUBMITTED under the lock and gets 409 (N10, N26).
  */
 class SubmitRequest
@@ -32,6 +33,8 @@ class SubmitRequest
                 throw CodedValidationException::make('SUBMISSION_INCOMPLETE', 'The request is incomplete and cannot be submitted.', $problems);
             }
 
+            // Read now, not from $actor, which may be stale. Every Employee has one (CHECK on users).
+            $locked->department_id = $locked->owner()->value('department_id');
             $locked->status = RequestStatus::Submitted;
             $locked->save();
 

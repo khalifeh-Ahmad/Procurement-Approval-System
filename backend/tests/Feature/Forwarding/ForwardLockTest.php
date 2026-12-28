@@ -57,6 +57,7 @@ class ForwardLockTest extends TestCase
         $this->request = $this->requestIn(RequestStatus::Submitted, $owner);
         AuditEntry::record($this->request, AuditEvent::Submitted, RequestStatus::Draft, RequestStatus::Submitted, $owner);
         $this->quotation = $this->quotationOn($this->request, $this->supplier());
+        $this->budgetFor($this->request);
     }
 
     protected function tearDown(): void

@@ -7,6 +7,7 @@ import { ApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import type { Quotation, StaffRequestDetail } from '@/lib/api/types';
 import { formatDateTime } from '@/lib/labels';
+import { OverBudgetBadge } from '@/features/staff/BudgetPanel';
 import { SupplierPicker } from './SupplierPicker';
 
 /** A 409 (the request changed) or 404 (the quotation is gone): nothing was stored, reload. */
@@ -94,6 +95,7 @@ export function Quotations({
                 <td>
                   {quotation.supplier_name}
                   {quotation.id === selectedId && <span className="badge badge-selected">Selected</span>}
+                  <OverBudgetBadge request={request} quotation={quotation} />
                 </td>
                 <td className="numeric">
                   {/* Shown exactly as the API sends it: a decimal string, never parsed as a number. */}

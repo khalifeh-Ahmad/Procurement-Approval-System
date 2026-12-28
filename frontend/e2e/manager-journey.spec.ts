@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { ApiSession, accounts, managerId, managerNames } from './support/api';
 import { logIn, openRequests, unique } from './support/ui';
 
-const VISIBLE = /Visible to the requester\. Do not include supplier names, amounts or the recommendation\./;
+const VISIBLE = /Visible to the requester\. Do not include supplier names, amounts, budget figures or the recommendation\./;
 const badge = (page: Page) => page.locator('.badge').first();
 
 /** Through the API: a request submitted by the Employee, quoted and forwarded by Procurement to `assignee`. */
@@ -127,6 +127,7 @@ test('Employee submits → Procurement forwards → Manager rejects → Employee
 
   // 5. The Employee sees the outcome and the reason, and still no Procurement data.
   await page.getByRole('button', { name: 'Log out' }).click();
+  await expect(page).toHaveURL(/\/login$/);
   await page.goto(`/requests/${id}`);
   await logIn(page, accounts.employee);
   await expect(page.locator('.badge')).toHaveText('Rejected');
@@ -151,6 +152,7 @@ test('Manager approves with a comment; the Employee sees the approval', async ({
   await expect(page.getByRole('region', { name: 'Approved' }).getByTestId('decision-note')).toHaveText('OK, order this week.');
 
   await page.getByRole('button', { name: 'Log out' }).click();
+  await expect(page).toHaveURL(/\/login$/);
   await page.goto(`/requests/${id}`);
   await logIn(page, accounts.employee);
   await expect(page.locator('.badge')).toHaveText('Approved');
@@ -238,6 +240,7 @@ test('Two Managers: only the assigned one decides; Procurement reassigns; the re
     await other.dispose();
   }
   await page.getByRole('button', { name: 'Log out' }).click();
+  await expect(page).toHaveURL(/\/login$/);
 
   // 2. The assigned Manager starts approving; meanwhile Procurement reassigns (Dev Manager is away).
   await page.goto(`/manager/requests/${id}`);
@@ -264,6 +267,7 @@ test('Two Managers: only the assigned one decides; Procurement reassigns; the re
   await expect(badge(page)).toHaveText('Pending approval');
   await expect(page.getByRole('form', { name: /Approve|Reject/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Log out' }).click();
+  await expect(page).toHaveURL(/\/login$/);
 
   // 3. Procurement's history shows who changed it, from whom to whom, and why.
   await page.goto(`/procurement/requests/${id}`);
@@ -274,6 +278,7 @@ test('Two Managers: only the assigned one decides; Procurement reassigns; the re
   await expect(history).toContainText('Reason: Dev Manager on leave until Monday.');
   await expect(page.getByRole('region', { name: 'Responsible Manager' })).toContainText('Only Dev Manager Two can approve or reject');
   await page.getByRole('button', { name: 'Log out' }).click();
+  await expect(page).toHaveURL(/\/login$/);
 
   // 4. The new Manager has it in their inbox and rejects it.
   await logIn(page, accounts.manager2);
@@ -286,6 +291,7 @@ test('Two Managers: only the assigned one decides; Procurement reassigns; the re
   await reject.getByRole('button', { name: 'Reject' }).click();
   await expect(page.getByRole('region', { name: 'Rejected' })).toContainText('Decided by Dev Manager Two');
   await page.getByRole('button', { name: 'Log out' }).click();
+  await expect(page).toHaveURL(/\/login$/);
 
   // 5. The Employee sees a generic event with a role only: no Manager names, no internal reason.
   await page.goto(`/requests/${id}`);

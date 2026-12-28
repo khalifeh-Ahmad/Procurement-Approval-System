@@ -2,6 +2,11 @@ import { apiRequest } from './client';
 import type {
   ApproveInput,
   AssignmentInput,
+  Budget,
+  BudgetAmountInput,
+  BudgetDetail,
+  BudgetInput,
+  Department,
   DraftInput,
   EmployeeRequestDetail,
   EmployeeRequestSummary,
@@ -127,4 +132,20 @@ export const api = {
 
   reject: (requestId: number, input: RejectInput) =>
     unwrap(apiRequest<Envelope<StaffRequestDetail>>(`/api/requests/${requestId}/reject`, { method: 'POST', body: input })),
+
+  // ---- Finance ----
+
+  listDepartments: () => unwrap(apiRequest<Envelope<Department[]>>('/api/departments')),
+
+  /** Without `year`, the budgets of every year. */
+  listBudgets: (query: { year?: number; page?: number } = {}) =>
+    apiRequest<Paginated<Budget>>(withQuery('/api/budgets', query)),
+
+  getBudget: (id: number) => unwrap(apiRequest<Envelope<BudgetDetail>>(`/api/budgets/${id}`)),
+
+  createBudget: (input: BudgetInput) =>
+    unwrap(apiRequest<Envelope<BudgetDetail>>('/api/budgets', { method: 'POST', body: input })),
+
+  changeBudgetAmount: (id: number, input: BudgetAmountInput) =>
+    unwrap(apiRequest<Envelope<BudgetDetail>>(`/api/budgets/${id}`, { method: 'PATCH', body: input })),
 };

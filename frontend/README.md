@@ -17,6 +17,8 @@
   Procurement chooses two different Managers when forwarding, and can change either until that level has approved.
   The first approval passes the request on, the second is final, and a rejection at either level is final. The
   Manager list starts on "Awaiting my decision"; the requester sees "First approval" with its comment.
+- Budget control (slice 11, `/finance`): Finance lists and creates budgets, changes an amount with a reason, and reads the
+  change history. Procurement and Managers see the budget inside the request; the requester sees nothing about it.
 
 The API is the Laravel app in `../backend`; its contract is `../docs/api-contract.md`.
 
@@ -35,7 +37,9 @@ npm run dev                  # http://localhost:3000
 Open `http://localhost:3000`, not `127.0.0.1:3000`: the session and XSRF cookies are per host.
 Log in with a development account from `../backend/README.md` (Employee: `employee@procurement.test`,
 Procurement: `procurement@procurement.test`, Managers: `manager@procurement.test`, `manager2@procurement.test`).
-Employees land on their own requests; Procurement and Managers land on their Overview.
+Employees land on their own requests; Procurement and Managers land on their Overview. Finance
+(`finance@procurement.test`) lands on the budgets at `/finance`. Create one there for Operations, the current year and the currency
+before forwarding a request: without a budget the API refuses (`NO_BUDGET`).
 
 ## Checks
 
@@ -94,8 +98,10 @@ suite rebuilds it.
 | Employee screens | `src/features/requests/*`, routes in `src/app/(employee)/` |
 | Procurement screens | `src/features/procurement/*`, routes in `src/app/procurement/` |
 | Manager screens | `src/features/manager/*`, routes in `src/app/manager/` |
+| Finance screens | `src/features/finance/*`, routes in `src/app/finance/` |
 | Staff Overview and its chart | `src/features/staff/StaffOverview.tsx`, `OverviewChart.tsx` |
 | Shared staff list, history, loading | `src/features/staff/*` |
+| Budget panel in a request (Procurement, Managers) | `src/features/staff/BudgetPanel.tsx`; its figures are shared with Finance (`src/features/finance/budgetParts.tsx`) |
 | Design tokens and every style | `src/app/globals.css` |
 | Showing 401/403/404/409/419/422/429 | `src/components/ProblemNotice.tsx` |
 
@@ -103,6 +109,9 @@ suite rebuilds it.
   session cookie is HttpOnly, so this code can never read it; no bearer or other authentication token is used,
   and nothing about the login is kept in localStorage. On load, `/api/me` decides whether the user is logged in.
   Next.js renders the pages but never calls the API on the server.
+- **Login.** Wrong credentials empty the password field: its dots fall out of it (`passwordDots.ts`), the message appears
+  under it and the focus stays there. Correct ones gather into a check mark, and the app opens 850 ms later. With reduced
+  motion there are no dots and no wait.
 - **CSRF.** This is the one cookie JavaScript reads. Before the first POST/PUT, the client fetches
   `GET /sanctum/csrf-cookie`; Laravel sets the non-HttpOnly `XSRF-TOKEN` cookie, and the client reads it and sends
   its decoded value as the `X-XSRF-TOKEN` header. On 419 it fetches a fresh cookie and retries once; a second 419
@@ -116,8 +125,8 @@ suite rebuilds it.
 - **Roles are kept apart.** Employee and staff responses have separate types, and Employee screens only use
   the Employee ones. The API decides the shape from the session's role; the screens never filter fields.
 - **Money.** Amounts are decimal strings (`"2950.00"`) from input to API to screen; they are never parsed into
-  numbers. The API validates the format. The Overview groups thousands on the string, and lists one total per
-  currency; it never adds currencies together.
+  numbers. The API validates the format. The Overview, the Finance screens and the budget panel group thousands on
+  the string. The Overview lists one total per currency; it never adds currencies together.
 - **Look.** Dark only: glass panels over a leaf photo. The font is Urbanist through `next/font/google`; it is
   downloaded when the app is built (so the build needs network access) and then served by the app itself. It has no
   tabular figures, so amounts are right-aligned. The photo, `public/sage-leaves.webp`, is "A close up of a plant"
@@ -131,6 +140,12 @@ suite rebuilds it.
   longer current (409 `QUOTATIONS_CHANGED`), or any other 409 or a 404 hits a quotation change or forward,
   the screen says so, loads the latest request behind the notice, and clears the chosen quotation. It never
   retries by itself with the newer revision: the user reviews the quotations and forwards again.
+- **Budget panel.** Procurement and Managers see the request's budget and what forwarding, approving or rejecting does to it.
+  The API says which quotations fit (`fits_budget_if_selected`); the browser never compares amounts. One that does not fit is
+  marked "Over available budget" but can still be chosen, because the figures on screen may be old. When the API refuses
+  (422 `BUDGET_EXCEEDED` or `NO_BUDGET`), the form keeps everything entered and the figures and marks are loaded again.
+  They stay as they were if that load fails. They also stay if the quotations or the status changed meanwhile; the next
+  forward then gets the usual 409.
 - **Decision note.** Shown in full as plain text (React escapes it), never as HTML (contract §5.1). Both the
   approve and the reject field say, before submission, that the requester will see the text; nothing calls
   it a private or internal note.

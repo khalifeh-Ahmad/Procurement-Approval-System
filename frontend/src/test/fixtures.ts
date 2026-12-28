@@ -1,4 +1,4 @@
-import type { EmployeeRequestDetail, Overview, OverviewActionItem, Quotation, StaffHistoryEntry, StaffRequestDetail, Supplier, User } from '@/lib/api/types';
+import type { Budget, BudgetDetail, EmployeeRequestDetail, Overview, OverviewActionItem, Quotation, StaffHistoryEntry, StaffRequestDetail, Supplier, User } from '@/lib/api/types';
 
 export const employee: User = { id: 1, name: 'Dev Employee', email: 'employee@procurement.test', role: 'EMPLOYEE' };
 
@@ -28,6 +28,8 @@ export const procurementUser: User = {
   role: 'PROCUREMENT',
 };
 
+export const financeUser: User = { id: 5, name: 'Dev Finance', email: 'finance@procurement.test', role: 'FINANCE' };
+
 export function quotation(overrides: Partial<Quotation> = {}): Quotation {
   return {
     id: 700,
@@ -36,6 +38,7 @@ export function quotation(overrides: Partial<Quotation> = {}): Quotation {
     total_amount: '3100.00',
     currency: 'EUR',
     approval_levels_if_selected: 1,
+    fits_budget_if_selected: true,
     updated_at: '2026-09-30T10:01:00Z',
     ...overrides,
   };
@@ -62,6 +65,8 @@ export function staffRequest(overrides: Partial<StaffRequestDetail> = {}): Staff
     currency: 'EUR',
     status: 'SUBMITTED',
     owner: { id: 1, name: 'Dev Employee' },
+    department: { id: 1, name: 'Operations' },
+    budget: requestBudget(),
     assigned_manager: null,
     approval: null,
     approval_policy: { amount: '10000.00', currency: 'EUR' },
@@ -91,14 +96,15 @@ export function pendingRequest(overrides: Partial<StaffRequestDetail> = {}): Sta
   const submitted = staffRequest({
     quotation_revision: 2,
     quotations: [
-      quotation({ id: 700, supplier_id: 10, supplier_name: 'Supplier A', total_amount: '3100.00', approval_levels_if_selected: null }),
-      quotation({ id: 701, supplier_id: 11, supplier_name: 'Supplier B', total_amount: '2950.00', approval_levels_if_selected: null }),
+      quotation({ id: 700, supplier_id: 10, supplier_name: 'Supplier A', total_amount: '3100.00', approval_levels_if_selected: null, fits_budget_if_selected: null }),
+      quotation({ id: 701, supplier_id: 11, supplier_name: 'Supplier B', total_amount: '2950.00', approval_levels_if_selected: null, fits_budget_if_selected: null }),
     ],
   });
   const procurement = { id: 2, name: 'Dev Procurement', role: 'PROCUREMENT' as const };
   return {
     ...submitted,
     status: 'PENDING_APPROVAL',
+    budget: requestBudget({ reserved_amount: '2950.00', available_amount: '57050.00' }),
     assigned_manager: { id: managerUser.id, name: managerUser.name },
     approval: { levels: 1, current_level: 1, threshold: { amount: '10000.00', currency: 'EUR' }, second_manager: null },
     approval_policy: null,
@@ -129,6 +135,7 @@ export function pendingRequest(overrides: Partial<StaffRequestDetail> = {}): Sta
           approval_levels: 1,
           approval_threshold: '10000.00',
           second_manager: null,
+          budget: { id: 7, department: { id: 1, name: 'Operations' }, year: 2027 },
         },
         assignment: null,
       },
@@ -149,6 +156,7 @@ export function twoLevelRequest(level: 1 | 2, overrides: Partial<StaffRequestDet
   const second = { id: secondManager.id, name: secondManager.name };
   return {
     ...request,
+    budget: requestBudget({ reserved_amount: '12000.00', available_amount: '48000.00' }),
     quotations: [request.quotations[0], { ...request.quotations[1], total_amount: '12000.00' }],
     approval: { levels: 2, current_level: level, threshold: { amount: '10000.00', currency: 'EUR' }, second_manager: second },
     history: [
@@ -234,6 +242,42 @@ export function overview(overrides: Partial<Overview> = {}): Overview {
       { currency: 'USD', total_amount: '4100.50' },
     ],
     needs_action: { total: 1, items: [actionItem()] },
+    ...overrides,
+  };
+}
+
+/** A budget as the list returns it (contract §2.7): Operations, 2027, EUR 60000.00. */
+export function budget(overrides: Partial<Budget> = {}): Budget {
+  return {
+    id: 7,
+    department: { id: 1, name: 'Operations' },
+    year: 2027,
+    currency: 'EUR',
+    amount: '60000.00',
+    reserved_amount: '0.00',
+    approved_amount: '0.00',
+    available_amount: '60000.00',
+    created_at: '2026-12-28T10:00:00Z',
+    updated_at: '2026-12-29T09:30:00Z',
+    ...overrides,
+  };
+}
+
+/** The same budget as a staff request detail shows it (contract §3.2). */
+export function requestBudget(overrides: Partial<Budget> = {}): StaffRequestDetail['budget'] {
+  const { id, department, year, currency, amount, reserved_amount, approved_amount, available_amount } = budget(overrides);
+  return { id, department, year, currency, amount, reserved_amount, approved_amount, available_amount };
+}
+
+/** The same budget with its history: created with 50000.00, then raised to 60000.00. */
+export function budgetDetail(overrides: Partial<BudgetDetail> = {}): BudgetDetail {
+  const finance = { id: financeUser.id, name: financeUser.name };
+  return {
+    ...budget(),
+    changes: [
+      { previous_amount: null, new_amount: '50000.00', reason: 'Plan 2027', changed_by: finance, occurred_at: '2026-12-28T10:00:00Z' },
+      { previous_amount: '50000.00', new_amount: '60000.00', reason: 'Two more hires', changed_by: finance, occurred_at: '2026-12-29T09:30:00Z' },
+    ],
     ...overrides,
   };
 }

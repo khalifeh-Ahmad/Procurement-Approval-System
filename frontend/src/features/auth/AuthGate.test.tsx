@@ -4,7 +4,7 @@ import { ApiError, apiRequest } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
 import { SessionProvider } from '@/lib/session/SessionProvider';
 import { navigationMock, resetNavigation, router } from '@/test/navigation';
-import { employee, managerUser, procurementUser } from '@/test/fixtures';
+import { employee, financeUser, managerUser, procurementUser } from '@/test/fixtures';
 import { AuthGate } from './AuthGate';
 
 vi.mock('next/navigation', () => navigationMock);
@@ -55,6 +55,7 @@ describe('AuthGate (session restoration through /api/me)', () => {
   it.each([
     ['an Employee', employee, '/requests'],
     ['Procurement', procurementUser, '/procurement'],
+    ['Finance', financeUser, '/finance'],
   ])('sends %s away from the Manager screens', async (_label, user, home) => {
     vi.mocked(api.me).mockResolvedValue(user);
 
@@ -83,6 +84,40 @@ describe('AuthGate (session restoration through /api/me)', () => {
 
     expect(await screen.findByText('Manager screen')).toBeInTheDocument();
     expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it('sends Finance to its own screens instead of the Employee screens', async () => {
+    vi.mocked(api.me).mockResolvedValue(financeUser);
+
+    renderGate();
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/finance'));
+    expect(screen.queryByText('Employee screen')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['an Employee', employee, '/requests'],
+    ['Procurement', procurementUser, '/procurement'],
+    ['a Manager', managerUser, '/manager'],
+    ['Finance', financeUser, null],
+  ])('shows the Finance screens only to Finance: %s', async (_label, user, home) => {
+    vi.mocked(api.me).mockResolvedValue(user);
+
+    render(
+      <SessionProvider>
+        <AuthGate role="FINANCE">
+          <p>Finance screen</p>
+        </AuthGate>
+      </SessionProvider>,
+    );
+
+    if (home === null) {
+      expect(await screen.findByText('Finance screen')).toBeInTheDocument();
+      expect(router.replace).not.toHaveBeenCalled();
+    } else {
+      await waitFor(() => expect(router.replace).toHaveBeenCalledWith(home));
+      expect(screen.queryByText('Finance screen')).not.toBeInTheDocument();
+    }
   });
 
   it('sends Procurement to its own screens instead of the Employee screens', async () => {

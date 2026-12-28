@@ -47,6 +47,7 @@ class OneLevelWritesTest extends TestCase
         $this->managerA = $this->manager();
         $this->managerB = $this->manager();
         $this->request = $this->requestIn(RequestStatus::Submitted, $this->owner);
+        $this->budgetFor($this->request);
     }
 
     /** Adds a quotation through the API and forwards it to managerA, with $second at level 2 if given. */

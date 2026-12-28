@@ -22,7 +22,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 /**
  * Thin HTTP layer. By the time a method runs:
  *   - auth:sanctum has established the user (401),
- *   - role middleware has checked the role for write routes (403),
+ *   - role middleware has checked the role (403),
  *   - {purchaseRequest} has been resolved within the caller's visibility (404),
  *   - the form request has validated input shape (422).
  * State rules (409) and submit completeness (422) live in the actions, under a row lock.

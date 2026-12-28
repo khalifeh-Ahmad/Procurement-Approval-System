@@ -1,6 +1,6 @@
 # Procurement & Approval System — Laravel API
 
-Slice 1: session auth, Employee drafts and submission. Slice 2: Procurement suppliers and quotations on SUBMITTED requests. Slice 3: forwarding to the Manager. Slice 4: Manager approve/reject (one decision level). Slice 8: one responsible Manager per forwarded request (chosen when forwarding, reassigned only by Procurement, audited). Slice 10: two approvals, by two different Managers, when the selected amount reaches a demo threshold. See `../docs/api-contract.md`.
+Slice 1: session auth, Employee drafts and submission. Slice 2: Procurement suppliers and quotations on SUBMITTED requests. Slice 3: forwarding to the Manager. Slice 4: Manager approve/reject (one decision level). Slice 8: one responsible Manager per forwarded request (chosen when forwarding, reassigned only by Procurement, audited). Slice 10: two approvals, by two different Managers, when the selected amount reaches a demo threshold. Slice 11: every Employee has a department, copied to the request at submission; Finance maintains one budget per department, year and currency; forwarding reserves the selected amount in it, a rejection releases it and the final approval keeps it as approved. See `../docs/api-contract.md`.
 
 ## Local setup
 
@@ -124,19 +124,35 @@ recreate `procurement` as a MySQL administrator, then run `php artisan migrate -
 
 Seeded by `DevUserSeeder` only when `APP_ENV` is `local` or `testing`. Fictional, not for production.
 
-| Role | Email | Password |
-|---|---|---|
-| EMPLOYEE | employee@procurement.test | password |
-| PROCUREMENT | procurement@procurement.test | password |
-| MANAGER | manager@procurement.test | password |
-| MANAGER | manager2@procurement.test | password |
+| Role | Email | Password | Department |
+|---|---|---|---|
+| EMPLOYEE | employee@procurement.test | password | Operations |
+| PROCUREMENT | procurement@procurement.test | password | — |
+| MANAGER | manager@procurement.test | password | — |
+| MANAGER | manager2@procurement.test | password | — |
+| FINANCE | finance@procurement.test | password | — |
+
+`DevUserSeeder` first runs `DepartmentSeeder`, which adds the sample departments Operations, Marketing and IT if they are
+missing. On a database that already had Employees, the migration puts them in a department "General"; `php artisan db:seed`
+then moves the dev Employee to Operations. Requests already SUBMITTED stay on General.
+
+**No seeder above creates a budget, and without one nothing can be forwarded** (422 `NO_BUDGET`). Log in as Finance and create one
+for the department, the current UTC year and the request's currency:
+
+- the dev Employee's requests need a budget of Operations;
+- requests that were already SUBMITTED when departments were added may be in General, which needs its own;
+- a budget is for one calendar year: create next year's before 1 January, or forwarding stops that day.
+
+Requests forwarded before budgets were used have none, and are decided as before.
 
 The second Manager ("Dev Manager Two") exists so that assignment can be tried locally. To add only that account
 to an existing development database, leaving every other user and request as it is (idempotent):
 `php artisan db:seed --class=DevSecondManagerSeeder`.
 
 To fill the staff Overview locally, `php artisan db:seed --class=DemoDataSeeder` adds about a year of fictional
-requests and six suppliers through the real actions. It changes nothing already there, and a second run adds nothing.
+requests and six suppliers through the real actions, and the budgets they need. It changes nothing already there, except that
+its requests use up an existing budget of the dev Employee's department; if that budget is too small, the whole run fails and
+adds nothing. A second run adds nothing.
 There is no undo (audit entries are immutable), so back up the database first if you may want it back.
 
 ## Approval threshold (demo policy)
@@ -158,8 +174,12 @@ in integer cents, and never converts between currencies.
 | Who may call a route (role → 403) | `routes/api.php` + `app/Http/Middleware/EnsureRole.php` |
 | What a user may see (→ 404) | `PurchaseRequest::scopeVisibleTo()` / `resolveRouteBinding()` |
 | Input shape (→ 422) | `app/Http/Requests/*` |
+| The department a request belongs to | `app/Actions/SubmitRequest.php` (copied from the owner), `database/seeders/DepartmentSeeder.php` |
 | State rules (→ 409), submit completeness and currency match (→ 422), audit, `quotation_revision` | `app/Actions/*` (one transaction, row lock) |
 | Role-specific response shapes | `app/Http/Resources/Employee/*`, `app/Http/Resources/Staff/*` |
+| Budgets: create, change the amount, record who and why | `app/Actions/CreateBudget.php`, `ChangeBudgetAmount.php` (one transaction, budget row lock), `app/Models/BudgetChange.php` |
+| Budgets: reserve, release, approve (the only code that changes both totals) | `app/Support/BudgetReservation.php`, called last by `ForwardRequest` and `DecideRequest`: lock order request, quotations, budget |
+| Money input rule, comparing and subtracting in integer cents | `app/Support/Money.php` |
 | How many approvals an amount needs | `config/procurement.php` (`approval_thresholds`) + `app/Support/ApprovalPolicy.php` |
 | Who may decide now | `PurchaseRequest::currentApproverId()` / `scopeActionableFor()` |
 | Error envelope | `app/Exceptions/ApiErrorRenderer.php` |

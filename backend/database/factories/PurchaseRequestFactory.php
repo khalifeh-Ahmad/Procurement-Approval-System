@@ -25,6 +25,10 @@ class PurchaseRequestFactory extends Factory
             'justification' => null,
             'currency' => null,
             'status' => RequestStatus::Draft,
+            // Copied from the owner at submission, as SubmitRequest does; a DRAFT has none.
+            'department_id' => fn (array $request) => $request['status'] === RequestStatus::Draft
+                ? null
+                : User::query()->whereKey($request['owner_id'])->value('department_id'),
         ];
     }
 

@@ -1,7 +1,8 @@
 # Procurement & Approval System
 
-A purchase request workflow for three roles. An Employee asks for something, Procurement collects quotations and
-recommends one, and one or two Managers decide, depending on the amount.
+A purchase request workflow. An Employee asks for something, Procurement collects quotations and recommends one, and
+one or two Managers decide, depending on the amount. Finance sets a budget for each department, and a request can only
+go to the Managers if that budget covers it.
 
 It is a portfolio project: a Next.js frontend, a Laravel API and a MySQL database. It runs locally with fictional
 accounts; there is no hosted demo.
@@ -23,6 +24,7 @@ Each user has exactly one role.
 | **Employee** | Creates, edits and submits their own requests | Only their own requests: status, history and the Managers' comments. The API never sends them quotations, amounts, the recommendation or staff names |
 | **Procurement** | Maintains suppliers, records quotations, recommends one and forwards the request to the Managers. Can replace a Manager who has not decided yet | Every request that is no longer a draft |
 | **Manager** | Approves or rejects a request when it is their turn | The same requests, read-only unless it is their turn |
+| **Finance** | Sets one budget per department, year and currency, always with a reason. A quotation that does not fit the budget cannot be forwarded | Budgets and their changes, no requests |
 
 Procurement and Managers start on an overview of what is waiting for them, monthly activity and approved value per currency.
 
@@ -47,8 +49,27 @@ stateDiagram-v2
 1. **Draft.** A draft may be incomplete. Submitting it checks everything at once and lists every problem.
 2. **Quotations.** Procurement adds quotations to the submitted request, in the request's currency.
 3. **Forwarding.** Procurement selects one quotation, gives a reason and chooses the responsible Manager or Managers.
-   The quotations are locked from then on.
+   The quotations are locked from then on, and the amount is reserved in the department's budget.
 4. **Decision.** Approving takes an optional comment, rejecting needs a reason. The Employee can read both.
+   A rejection releases the reserved amount; the final approval keeps it as approved.
+
+### Budgets
+
+A budget belongs to one department, calendar year and currency. What is available is the allocated amount minus what is
+reserved and approved. Take two requests, for 8,400.00 and 9,800.00, when 12,500.00 is available. Each fits, but not both:
+
+| Step | Available |
+|---|---:|
+| | 12,500.00 |
+| Procurement forwards A (8,400.00): the amount is reserved | 4,100.00 |
+| Procurement forwards B (9,800.00): refused, nothing is stored | 4,100.00 |
+| The Manager rejects A: the amount is released | 12,500.00 |
+| Procurement forwards B again: reserved | 2,700.00 |
+| The Manager approves B: reserved becomes approved | 2,700.00 |
+
+Approved means permission to buy, not money paid: the system has no orders, invoices or payments. Procurement and Managers
+see the budget inside the request. Employees see nothing about it. The [design](docs/design/slice-11-budget-control.md)
+explains the choices and their alternatives.
 
 ### One or two approvals
 
@@ -105,6 +126,11 @@ check its state under that lock. For the last three, the client also sends what 
 revision, the approval level or the current Manager. If that is out of date, the API answers 409 and stores nothing. The
 frontend then shows the latest version and never resends the action by itself. Edits to the same draft or quotation are simpler: the last write wins.
 
+**Two requests cannot reserve the same money.** Locking the request is not enough, because two requests are two rows. Forwarding
+therefore also locks the budget, always last, and checks what is available under that lock. If two forwards compete, the
+second waits, reads the balance the first one left, and is refused if it no longer fits. A `CHECK` constraint refuses any
+total above the budget. See [`BudgetReservation.php`](backend/app/Support/BudgetReservation.php).
+
 **Money is never a floating-point number.** Amounts are decimal strings in JSON, such as `"2950.00"`; JSON numbers are
 refused. MySQL stores them as `DECIMAL(12,2)`, the threshold is compared in whole cents, and totals are kept per currency.
 See [`ApprovalPolicy.php`](backend/app/Support/ApprovalPolicy.php).
@@ -151,7 +177,8 @@ npm run dev
 
 Open `http://localhost:3000`, not `127.0.0.1`: the login cookies belong to `localhost`. Log in with one of the
 [development accounts](backend/README.md#development-accounts); there is one for each role, and two Managers so that you
-can try a two-level approval.
+can try a two-level approval. Before Procurement can forward a request, Finance has to create the budget it needs: for
+Operations, the current year and the request's currency.
 
 The details are in the [backend README](backend/README.md#local-setup) and the [frontend README](frontend/README.md#local-setup).
 
@@ -159,9 +186,9 @@ The details are in the [backend README](backend/README.md#local-setup) and the [
 
 | | What it checks | When it runs |
 |---|---|---|
-| [Backend CI](.github/workflows/backend-ci.yml) | Code style (Pint), the migrations, and PHPUnit against a real MySQL 8.4, including competing decisions from separate database sessions | Every push and pull request |
+| [Backend CI](.github/workflows/backend-ci.yml) | Code style (Pint), the migrations, and PHPUnit against a real MySQL 8.4, including competing decisions and forwards from separate database sessions | Every push and pull request |
 | [Frontend CI](.github/workflows/frontend-ci.yml) | ESLint, TypeScript, Vitest unit and component tests with a mocked API, and the production build | Pushes and pull requests that change `frontend/` or this workflow |
-| Playwright | Whole journeys in Chromium with the built frontend, the real API and the test database: drafting to decision, both approval levels, reassignment, stale screens and what each role may open | **Locally only.** CI does not run it |
+| Playwright | Whole journeys in Chromium with the built frontend, the real API and the test database: drafting to decision, both approval levels, reassignment, two requests competing for one budget, stale screens and what each role may open | **Locally only.** CI does not run it |
 
 To run them locally, first create the [test database and account](backend/README.md#one-time-setup-local):
 
@@ -186,8 +213,9 @@ Do not run `php artisan test` and `npm run test:e2e` at the same time: they shar
 
 ## Not included
 
-Notifications, more than two approval levels, a screen for changing the threshold, user registration and administration,
-cancelling a request or sending it back, and deployment configuration.
+Notifications, more than two approval levels, a screen for changing the threshold, user registration, user and
+department administration, actual spending (orders, invoices, payments), releasing an approved amount, moving money between
+budgets, cancelling a request or sending it back, and deployment configuration.
 
 ## Documentation
 

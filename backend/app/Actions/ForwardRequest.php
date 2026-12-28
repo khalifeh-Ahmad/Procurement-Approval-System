@@ -10,13 +10,16 @@ use App\Models\AuditEntry;
 use App\Models\PurchaseRequest;
 use App\Models\User;
 use App\Support\ApprovalPolicy;
+use App\Support\BudgetReservation;
 use Illuminate\Support\Facades\DB;
 
 /**
  * T2: SUBMITTED -> PENDING_APPROVAL (AC2.1–2.3). One transaction:
  *   lock the request -> state (409) -> revision (409) -> quotation rules (422) -> Manager (422)
  *   -> second Manager, required exactly when the selected amount needs two approvals (422)
- *   -> store selection, reason, approval levels, Managers and status
+ *   -> lock the budget of the request's department, this UTC year and the currency; none, or not enough (422)
+ *   -> reserve the selected amount in it
+ *   -> store selection, reason, approval levels, Managers, budget and status
  *   -> FORWARDED audit entry with the snapshot -> commit.
  * Any exception rolls back everything, so a refused or failed forward stores nothing.
  */
@@ -69,6 +72,10 @@ class ForwardRequest
             $levels = ApprovalPolicy::levelsFor($selected->total_amount, $selected->currency);
             $secondManager = $this->secondManager($data['second_manager_id'], $levels, $manager, "$selected->currency $threshold");
 
+            // Last: the budget is shared with other requests, so it is locked only once nothing else can refuse.
+            $budget = BudgetReservation::reserve($locked, $selected);
+
+            $locked->budget_id = $budget->id;
             $locked->selected_quotation_id = $selected->id;
             $locked->recommendation_reason = $data['recommendation_reason'];
             $locked->assigned_manager_id = $manager->id;
@@ -97,6 +104,10 @@ class ForwardRequest
                 'approval_threshold' => $threshold,
                 'second_manager_id' => $secondManager?->id,
                 'second_manager_name' => $secondManager?->name,
+                'budget_id' => $budget->id,
+                'budget_department_id' => $budget->department_id,
+                'budget_department_name' => $locked->department->name,
+                'budget_year' => $budget->budget_year,
             ]);
 
             return $locked;
