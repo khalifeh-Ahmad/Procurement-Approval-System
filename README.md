@@ -188,7 +188,7 @@ The details are in the [backend README](backend/README.md#local-setup) and the [
 |---|---|---|
 | [Backend CI](.github/workflows/backend-ci.yml) | Code style (Pint), the migrations, and PHPUnit against a real MySQL 8.4, including competing decisions and forwards from separate database sessions | Every push and pull request |
 | [Frontend CI](.github/workflows/frontend-ci.yml) | ESLint, TypeScript, Vitest unit and component tests with a mocked API, and the production build | Pushes and pull requests that change `frontend/` or this workflow |
-| Playwright | Whole journeys in Chromium with the built frontend, the real API and the test database: drafting to decision, both approval levels, reassignment, two requests competing for one budget, stale screens and what each role may open | **Locally only.** CI does not run it |
+| [Browser CI](.github/workflows/e2e-ci.yml) | Playwright: whole journeys in Chromium with the built frontend, the real API and the test database: drafting to decision, both approval levels, reassignment, two requests competing for one budget, stale screens and what each role may open | Pushes and pull requests that change `backend/`, `frontend/` or this workflow |
 
 To run them locally, first create the [test database and account](backend/README.md#one-time-setup-local):
 

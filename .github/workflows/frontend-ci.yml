@@ -29,7 +29,7 @@ jobs:
         working-directory: frontend
 
     # No API, database or secrets: unit tests mock the API, and the build only inlines this URL.
-    # Browser tests (npm run test:e2e) need the backend and its test database, so they run locally.
+    # Browser tests (npm run test:e2e) need the backend and its test database: see e2e-ci.yml.
     env:
       NEXT_PUBLIC_API_URL: http://localhost:8000
       NEXT_TELEMETRY_DISABLED: "1"
