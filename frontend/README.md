@@ -66,8 +66,14 @@ npm run build
 ```
 
 `npm ci` installs exactly what `package-lock.json` pins and fails if it disagrees with `package.json`, so commit
-the lockfile with every dependency change. The Playwright tests are not part of CI, because they need PHP, MySQL
-and the backend; run them locally before merging a change to any journey.
+the lockfile with every dependency change.
+
+`.github/workflows/e2e-ci.yml` runs the Playwright tests, with one retry, on every push and pull request that changes
+`backend/`, `frontend/` or the workflow. It is a separate workflow, on its own machine with its own throwaway `mysql:8.4`,
+so it never shares a database with the PHPUnit run. It needs no secrets: the job itself holds the settings that
+`backend/.env.testing` holds locally, and `e2e:serve` checks the database and account as it does there. If a journey
+fails, its trace is on the run's page for 7 days as `playwright-traces`; unzip it and open each one with
+`npx playwright show-trace <trace.zip>`.
 
 ## Browser tests (Playwright)
 

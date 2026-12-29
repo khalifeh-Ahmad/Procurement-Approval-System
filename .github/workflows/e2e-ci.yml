@@ -1,0 +1,110 @@
+name: Browser CI
+
+# The journeys cross both halves of the system, so a change to either runs them.
+on:
+  push:
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - ".github/workflows/e2e-ci.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - ".github/workflows/e2e-ci.yml"
+
+# Read the repository and nothing else: no writes, no packages, no deployments.
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  journeys:
+    name: Playwright (Chromium, Laravel, MySQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # Throwaway database that exists only for this job; PHPUnit has its own, in backend-ci.yml.
+    # The values are CI-only, not secrets.
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: procurement_test
+          # The image grants this user privileges on MYSQL_DATABASE only, as the test guard requires.
+          MYSQL_USER: procurement_test
+          MYSQL_PASSWORD: ci-only-password
+          MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+        ports:
+          - 3306:3306
+        # Ping over TCP: the image's temporary init server listens only on the socket,
+        # so the job waits until the real server is up.
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+
+    # For the API, in place of backend/.env.testing. playwright.config.ts adds the origins and the cache store.
+    env:
+      APP_ENV: testing
+      DB_CONNECTION: mysql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_DATABASE: procurement_test
+      DB_USERNAME: procurement_test
+      DB_PASSWORD: ci-only-password
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The same versions as backend-ci.yml and frontend-ci.yml.
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: mbstring, pdo_mysql
+          coverage: none
+          tools: composer:v2
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Composer dependencies (from composer.lock)
+        working-directory: backend
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Generate an application key for this run
+        working-directory: backend
+        run: echo "APP_KEY=$(php artisan key:generate --show --no-ansi)" >> "$GITHUB_ENV"
+
+      - name: Install frontend dependencies (from package-lock.json)
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      # Playwright starts both servers itself: the API with `artisan e2e:serve`, which checks the live database and
+      # account before it migrates and seeds, and the production build of the frontend.
+      - name: Run the browser journeys
+        working-directory: frontend
+        run: npm run test:e2e
+
+      - name: Upload traces of failed journeys
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-traces
+          path: frontend/test-results/**/trace.zip
+          if-no-files-found: ignore # it failed before any journey ran
+          retention-days: 7
