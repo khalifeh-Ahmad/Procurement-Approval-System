@@ -65,6 +65,7 @@ function forwardedFrom(request: StaffRequestDetail): StaffRequestDetail {
           budget: { id: 7, department: { id: 1, name: 'Operations' }, year: 2027 },
         },
         assignment: null,
+        order: null,
       },
     ],
   };
@@ -614,6 +615,7 @@ describe('ProcurementRequestDetail', () => {
               assigned_manager: { id: 4, name: 'Dev Manager Two' },
               reason: 'On leave until 3 Dec',
             },
+            order: null,
           },
         ],
       });

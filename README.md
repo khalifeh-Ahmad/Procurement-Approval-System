@@ -67,7 +67,7 @@ reserved and approved. Take two requests, for 8,400.00 and 9,800.00, when 12,500
 | Procurement forwards B again: reserved | 2,700.00 |
 | The Manager approves B: reserved becomes approved | 2,700.00 |
 
-Approved means permission to buy, not money paid: the system has no orders, invoices or payments. Procurement and Managers
+Approved means permission to buy, not money paid: the system has no invoices or payments. Procurement and Managers
 see the budget inside the request. Employees see nothing about it. The [design](docs/design/slice-11-budget-control.md)
 explains the choices and their alternatives.
 
@@ -115,8 +115,8 @@ See [`routes/api.php`](backend/routes/api.php) and [`PurchaseRequest.php`](backe
 MySQL `CHECK` constraints and foreign keys back this up. For example, a request cannot be stored as approved before its
 last level, and a selected quotation must belong to the request.
 
-**The audit trail is written with the change it describes.** Creating, submitting, forwarding, deciding and changing a
-Manager each add an entry in the same transaction, so neither exists without the other. Forwarding also stores a copy
+**The audit trail is written with the change it describes.** Creating, submitting, forwarding, deciding, changing a
+Manager and recording an order each add an entry in the same transaction, so neither exists without the other. Forwarding also stores a copy
 of the selected offer. No endpoint edits entries, the model refuses updates and deletes, and unique keys allow only one final
 decision per request. Draft and quotation edits are not audited, and nothing stops a database administrator from changing rows.
 See [`AuditEntry.php`](backend/app/Models/AuditEntry.php).
@@ -214,7 +214,7 @@ Do not run `php artisan test` and `npm run test:e2e` at the same time: they shar
 ## Not included
 
 Notifications, more than two approval levels, a screen for changing the threshold, user registration, user and
-department administration, actual spending (orders, invoices, payments), releasing an approved amount, moving money between
+department administration, actual spending (invoices, payments), releasing an approved amount, moving money between
 budgets, cancelling a request or sending it back, and deployment configuration.
 
 ## Documentation

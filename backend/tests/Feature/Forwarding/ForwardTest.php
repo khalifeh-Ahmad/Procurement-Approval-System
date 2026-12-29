@@ -151,6 +151,7 @@ class ForwardTest extends TestCase
             ],
             'assignment' => null,
             'approval_level' => null,
+            'order' => null,
         ], $history[2]);
 
         $row = $this->request->fresh();

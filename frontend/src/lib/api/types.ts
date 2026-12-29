@@ -8,6 +8,7 @@ export type RequestStatus = 'DRAFT' | 'SUBMITTED' | 'PENDING_APPROVAL' | 'APPROV
 /**
  * Staff history events. The two Manager assignment events do not change the status and may repeat.
  * LEVEL_1_APPROVED is the first of two approvals: the request stays PENDING_APPROVAL.
+ * The order events keep it APPROVED; the API records only ORDER_ISSUED so far.
  */
 export type AuditEvent =
   | 'CREATED'
@@ -17,10 +18,29 @@ export type AuditEvent =
   | 'APPROVED'
   | 'REJECTED'
   | 'MANAGER_ASSIGNED'
-  | 'MANAGER_REASSIGNED';
+  | 'MANAGER_REASSIGNED'
+  | 'ORDER_ISSUED'
+  | 'ORDER_CORRECTION_REQUESTED'
+  | 'ORDER_CORRECTION_WITHDRAWN'
+  | 'ORDER_CORRECTION_DECLINED'
+  | 'ORDER_RECORDED_IN_ERROR'
+  | 'ORDER_CANCELLATION_REQUESTED'
+  | 'ORDER_CANCELLATION_WITHDRAWN'
+  | 'ORDER_CANCELLATION_DECLINED'
+  | 'ORDER_CANCELLED'
+  | 'ORDER_CLOSED';
 
-/** The Employee sees both Manager assignment events as one generic event, without names or reason. */
-export type EmployeeAuditEvent = Exclude<AuditEvent, 'MANAGER_ASSIGNED' | 'MANAGER_REASSIGNED'> | 'MANAGER_ASSIGNMENT_CHANGED';
+/**
+ * The Employee sees both Manager assignment events as one generic event, without names or reason, and of the
+ * order events only these four.
+ */
+export type EmployeeAuditEvent =
+  | Exclude<AuditEvent, 'MANAGER_ASSIGNED' | 'MANAGER_REASSIGNED' | `ORDER_${string}`>
+  | 'MANAGER_ASSIGNMENT_CHANGED'
+  | 'ORDER_ISSUED'
+  | 'ORDER_RECORDED_IN_ERROR'
+  | 'ORDER_CANCELLED'
+  | 'ORDER_CLOSED';
 
 export interface User {
   id: number;
@@ -166,6 +186,44 @@ export interface AssignmentChange {
   reason: string;
 }
 
+/** Every status but RECORDED_IN_ERROR counts as the request's order. The API writes only ISSUED so far. */
+export type OrderStatus =
+  | 'ISSUED'
+  | 'CORRECTION_REQUESTED'
+  | 'CORRECTION_DECLINED'
+  | 'CANCELLATION_REQUESTED'
+  | 'CANCELLATION_DECLINED'
+  | 'CLOSED'
+  | 'CANCELLED'
+  | 'RECORDED_IN_ERROR';
+
+/** An order as Procurement recorded it: a copy of the approved quotation and the requested items. */
+export interface Order {
+  id: number;
+  status: Exclude<OrderStatus, 'RECORDED_IN_ERROR'>;
+  /** The UTC day Procurement says it placed the order ("2026-10-05"), not when it was recorded. */
+  placed_on: string;
+  supplier_name: string;
+  total_amount: string;
+  currency: string;
+  /** `id` is the order line's, not the requested item's. `received_quantity` is always null so far. */
+  items: { id: number; description: string; quantity: number; received_quantity: number | null }[];
+  /** Always null so far. */
+  unsettled_request: null;
+}
+
+/** Details of an ORDER_… entry. Staff-only. What does not apply to the event is null. */
+export interface OrderEntryDetails {
+  order_id: number;
+  placed_on: string | null;
+  correction_request_id: number | null;
+  cancellation_request_id: number | null;
+  replaces_request_id: number | null;
+  reason: string | null;
+  note: string | null;
+  released_amount: string | null;
+}
+
 export interface StaffHistoryEntry {
   event: AuditEvent;
   from_status: RequestStatus | null;
@@ -177,6 +235,7 @@ export interface StaffHistoryEntry {
   approval_level: ApprovalLevel | null;
   forwarding_snapshot: ForwardingSnapshot | null;
   assignment: AssignmentChange | null;
+  order: OrderEntryDetails | null;
 }
 
 export interface StaffDecision {
@@ -221,6 +280,12 @@ export interface StaffRequestDetail {
   quotations: Quotation[];
   forwarding: Forwarding | null;
   decision: StaffDecision | null;
+  /** Approved before orders were recorded here: `order` stays null, which says nothing about a purchase. */
+  approved_before_orders: boolean;
+  /** The order that counts; null when none is recorded. */
+  order: Order | null;
+  /** Kept records of orders that were never placed, newest first. Always empty so far. */
+  orders_recorded_in_error: Pick<Order, 'id' | 'placed_on'>[];
   history: StaffHistoryEntry[];
   allowed_actions: string[];
   created_at: string;

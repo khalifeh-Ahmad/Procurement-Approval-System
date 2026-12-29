@@ -49,7 +49,7 @@ class TwoLevelDecisionTest extends TestCase
         $this->assertSame(['APPROVED', 'Go', 'Manager Beta', 2], [$second['decision']['outcome'], $second['decision']['note'], $second['decision']['decided_by']['name'], $second['decision']['approval_level']]);
         $this->assertSame([null, null, null, 1, 2], array_column($second['history'], 'approval_level'));
         $this->assertSame([], $second['allowed_actions']);
-        $this->assertSame([], $this->detail($this->procurement, $request)['allowed_actions']);
+        $this->assertSame(['issue_order'], $this->detail($this->procurement, $request)['allowed_actions']);
 
         $this->assertSame([
             'status' => 'APPROVED', 'assigned_manager_id' => $this->alpha->id, 'second_manager_id' => $this->beta->id,

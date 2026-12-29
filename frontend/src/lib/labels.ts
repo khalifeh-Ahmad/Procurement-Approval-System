@@ -22,6 +22,17 @@ export const EVENT_LABELS: Record<AuditEvent | EmployeeAuditEvent, string> = {
   MANAGER_REASSIGNED: 'Manager changed',
   // What the requester sees for either of the two above: no names, no reason.
   MANAGER_ASSIGNMENT_CHANGED: 'Approver changed',
+  // What was recorded or reported. The system checks nothing with the supplier, so no label may claim it did.
+  ORDER_ISSUED: 'Order recorded as placed',
+  ORDER_CORRECTION_REQUESTED: 'Order reported as never placed',
+  ORDER_CORRECTION_WITHDRAWN: 'Order correction withdrawn',
+  ORDER_CORRECTION_DECLINED: 'Order correction not accepted',
+  ORDER_RECORDED_IN_ERROR: 'It was confirmed that the order had been recorded by mistake',
+  ORDER_CANCELLATION_REQUESTED: 'Order reported as cancelled with the supplier',
+  ORDER_CANCELLATION_WITHDRAWN: 'Order cancellation withdrawn',
+  ORDER_CANCELLATION_DECLINED: 'Order cancellation not accepted',
+  ORDER_CANCELLED: 'Order cancelled',
+  ORDER_CLOSED: 'Order closed',
 };
 
 export const ROLE_LABELS: Record<Role, string> = {

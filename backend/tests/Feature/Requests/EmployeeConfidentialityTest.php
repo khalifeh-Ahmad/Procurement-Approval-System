@@ -18,7 +18,7 @@ class EmployeeConfidentialityTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const FORBIDDEN = [
+    public const FORBIDDEN = [
         'quotations', 'quotation', 'quotation_revision', 'supplier', 'supplier_id', 'supplier_name', 'suppliers',
         'total_amount', 'amount', 'selected_quotation_id', 'recommendation_reason', 'forwarding',
         'forwarding_snapshot', 'restricted_details', 'owner', 'owner_id', 'actor', 'actor_id',
@@ -26,6 +26,8 @@ class EmployeeConfidentialityTest extends TestCase
         'approval', 'approval_policy', 'approval_level', 'approval_levels', 'approval_levels_if_selected',
         'department', 'department_id', 'current_level', 'current_approval_level', 'threshold', 'approval_threshold', 'second_manager', 'second_manager_id',
         'budget', 'budget_id', 'fits_budget_if_selected', 'year', 'reserved_amount', 'approved_amount', 'available_amount',
+        'approved_before_orders', 'order', 'orders', 'orders_recorded_in_error', 'order_id', 'order_status', 'placed_on', 'received_quantity',
+        'unsettled_request', 'correction_request_id', 'cancellation_request_id', 'replaces_request_id', 'released_amount',
     ];
 
     public function test_employee_detail_has_exactly_the_allowed_keys(): void

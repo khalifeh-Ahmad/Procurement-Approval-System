@@ -21,8 +21,8 @@ class AuditEntry extends Model
 
     protected $guarded = ['*'];
 
-    // Staff-only details (AC6.2): the FORWARDED snapshot, the assignment reason, the Managers of an
-    // assignment change and the approval level. Never serialised by accident.
+    // Staff-only details (AC6.2): the FORWARDED snapshot, the assignment reason, the order details, the
+    // Managers of an assignment change and the approval level. Never serialised by accident.
     protected $hidden = ['restricted_details', 'previous_manager_id', 'assigned_manager_id', 'approval_level', 'decision_level'];
 
     protected function casts(): array
@@ -92,7 +92,7 @@ class AuditEntry extends Model
         return $entry;
     }
 
-    /** The only columns an Employee response may be built from (AC6.1, AC6.2). */
+    /** The only columns an Employee response may be built from (AC6.1, AC6.2), and only from AuditEvent::VISIBLE_TO_EMPLOYEE. */
     public const EMPLOYEE_COLUMNS = ['id', 'purchase_request_id', 'event', 'from_status', 'to_status', 'actor_role', 'occurred_at', 'note'];
 
     public function actor(): BelongsTo

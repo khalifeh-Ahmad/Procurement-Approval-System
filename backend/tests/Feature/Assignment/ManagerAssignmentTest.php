@@ -241,6 +241,7 @@ class ManagerAssignmentTest extends TestCase
                 'reason' => 'Legacy request: Alpha owns this budget',
             ],
             'approval_level' => 1,
+            'order' => null,
         ], $response->json('data.history.0'));
 
         $this->decide($legacy, $this->managerA)->assertOk()->assertJsonPath('data.status', 'APPROVED');

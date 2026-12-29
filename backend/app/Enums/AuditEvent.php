@@ -3,9 +3,10 @@
 namespace App\Enums;
 
 /**
- * Business audit events (AC5.1, D9). The five workflow steps, plus three that do not change the
- * status: the first approval of a two-level request (v2.2, at most once) and the two Manager
- * assignment events (v2), which may repeat.
+ * Business audit events (AC5.1, D9). The five workflow steps, plus those that do not change the
+ * status: the first approval of a two-level request (v2.2, at most once), the two Manager
+ * assignment events (v2), which may repeat, and the ten order events (v2.6), of which only
+ * ORDER_ISSUED is written so far.
  */
 enum AuditEvent: string
 {
@@ -20,10 +21,36 @@ enum AuditEvent: string
     case ManagerAssigned = 'MANAGER_ASSIGNED';
     // The current Manager is replaced by another one.
     case ManagerReassigned = 'MANAGER_REASSIGNED';
+    // Procurement recorded an order as placed with the supplier.
+    case OrderIssued = 'ORDER_ISSUED';
+    case OrderCorrectionRequested = 'ORDER_CORRECTION_REQUESTED';
+    case OrderCorrectionWithdrawn = 'ORDER_CORRECTION_WITHDRAWN';
+    case OrderCorrectionDeclined = 'ORDER_CORRECTION_DECLINED';
+    case OrderRecordedInError = 'ORDER_RECORDED_IN_ERROR';
+    case OrderCancellationRequested = 'ORDER_CANCELLATION_REQUESTED';
+    case OrderCancellationWithdrawn = 'ORDER_CANCELLATION_WITHDRAWN';
+    case OrderCancellationDeclined = 'ORDER_CANCELLATION_DECLINED';
+    case OrderCancelled = 'ORDER_CANCELLED';
+    case OrderClosed = 'ORDER_CLOSED';
+
+    /**
+     * The only events an Employee may see. A list, not "all but some": an event that is not on it stays hidden,
+     * also one added later. The two assignment events reach them as one generic entry (EmployeeHistoryEntry).
+     */
+    public const VISIBLE_TO_EMPLOYEE = [
+        self::Created, self::Submitted, self::Forwarded, self::Level1Approved, self::Approved, self::Rejected,
+        self::ManagerAssigned, self::ManagerReassigned,
+        self::OrderIssued, self::OrderRecordedInError, self::OrderClosed, self::OrderCancelled,
+    ];
 
     public function isAssignment(): bool
     {
         return $this === self::ManagerAssigned || $this === self::ManagerReassigned;
+    }
+
+    public function isOrder(): bool
+    {
+        return str_starts_with($this->value, 'ORDER_');
     }
 
     /** Decisions (the first approval included) and assignments belong to one approval level. */

@@ -56,9 +56,10 @@ class RequestBudgetMigrationTest extends TestCase
         );
     }
 
+    /** Every request row, without budget_id, and approved_before_orders of a newer migration (OrderMigrationTest). */
     private function requests(): array
     {
-        return DB::table('purchase_requests')->orderBy('id')->get()->map(fn ($row) => array_diff_key((array) $row, ['budget_id' => 0]))->all();
+        return DB::table('purchase_requests')->orderBy('id')->get()->map(fn ($row) => array_diff_key((array) $row, ['budget_id' => 0, 'approved_before_orders' => 0]))->all();
     }
 
     public function test_down_and_up_again_restore_both_schemas_and_change_no_request(): void
@@ -109,6 +110,7 @@ class RequestBudgetMigrationTest extends TestCase
             $this->assertSame('Cannot roll back: requests with a budget exist.', $e->getMessage());
         }
 
+        Artisan::call('migrate', ['--force' => true]); // the newer migrations, which did roll back
         $this->assertSame($schema, $this->schema());
         $this->assertSame($budget->id, DB::table('purchase_requests')->where('id', $request->id)->value('budget_id'));
     }

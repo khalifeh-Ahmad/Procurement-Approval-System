@@ -8,6 +8,7 @@ use App\Http\Controllers\DecisionController;
 use App\Http\Controllers\DepartmentController;
 use App\Http\Controllers\ForwardController;
 use App\Http\Controllers\ManagerController;
+use App\Http\Controllers\OrderController;
 use App\Http\Controllers\OverviewController;
 use App\Http\Controllers\PurchaseRequestController;
 use App\Http\Controllers\QuotationController;
@@ -58,6 +59,9 @@ Route::middleware('auth:sanctum')->group(function () {
         // The Managers are chosen when forwarding; afterwards only Procurement may assign or change them.
         Route::get('/managers', ManagerController::class);
         Route::post('/requests/{purchaseRequest}/assignment', AssignmentController::class);
+
+        // Records an order already placed with the supplier; the API places none.
+        Route::post('/requests/{purchaseRequest}/order', [OrderController::class, 'store']);
     });
 
     // Only Managers decide, and only at an approval level assigned to them (checked under the row

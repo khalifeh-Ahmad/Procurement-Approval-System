@@ -2,6 +2,7 @@
 
 namespace App\Exceptions;
 
+use App\Models\PurchaseOrder;
 use App\Models\PurchaseRequest;
 
 /**
@@ -127,6 +128,50 @@ class RequestStateConflict extends ApiException
             'APPROVAL_LEVEL_CHANGED',
             'This request has moved to another approval level; review it before continuing.',
             ['current_status' => $request->status->value, 'current_approval_level' => $request->current_approval_level],
+        );
+    }
+
+    /** An order can be recorded only for an APPROVED request. REJECTED too, not REQUEST_FINAL: APPROVED is final as well. */
+    public static function notApproved(PurchaseRequest $request): self
+    {
+        return new self(
+            409,
+            'REQUEST_NOT_APPROVED',
+            'An order can be recorded only for an approved request.',
+            ['current_status' => $request->status->value],
+        );
+    }
+
+    /** Approved before orders were recorded here (approved_before_orders): it never gets one. */
+    public static function orderNotTracked(PurchaseRequest $request): self
+    {
+        return new self(
+            409,
+            'ORDER_NOT_TRACKED',
+            'This request was approved before orders were recorded in the system, so no order can be recorded for it.',
+            ['current_status' => $request->status->value],
+        );
+    }
+
+    /** A request has at most one order that counts, whatever that order's status. */
+    public static function orderExists(PurchaseRequest $request, PurchaseOrder $order): self
+    {
+        return new self(
+            409,
+            'ORDER_EXISTS',
+            'An order has already been recorded for this request.',
+            ['current_status' => $request->status->value, 'order_status' => $order->status->value],
+        );
+    }
+
+    /** The caller had not seen the newest record confirmed as an error. No order counts, so there is no order_status. */
+    public static function orderChanged(PurchaseRequest $request): self
+    {
+        return new self(
+            409,
+            'ORDER_CHANGED',
+            'The order records of this request have changed; review and retry.',
+            ['current_status' => $request->status->value],
         );
     }
 

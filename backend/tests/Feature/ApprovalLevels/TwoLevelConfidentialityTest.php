@@ -31,7 +31,7 @@ class TwoLevelConfidentialityTest extends TestCase
     private const STAFF_SQL = [
         'approval_level', 'current_approval_level', 'approval_threshold', 'second_manager_id', 'decision_level',
         'assigned_manager_id', 'previous_manager_id', 'restricted_details', 'selected_quotation_id', 'recommendation_reason',
-        '`quotations`', '`suppliers`', 'budget',
+        '`quotations`', '`suppliers`', 'budget', 'approved_before_orders', 'purchase_orders',
     ];
 
     protected function setUp(): void

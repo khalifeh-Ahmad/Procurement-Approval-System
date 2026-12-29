@@ -53,10 +53,15 @@ Source of truth together with MVP requirements (revision 2) and the conceptual d
 | 2.5 | The staff detail gains `budget`, `fits_budget_if_selected` on each quotation, and `forwarding_snapshot.budget` (§3.2, §3.3). List rows, the Overview, the Finance endpoints and every Employee response are unchanged. |
 | 2.5 | Requests forwarded before v2.5 stay outside budget control: `budget` is `null` and their decisions change no budget. Database backstops in §7. |
 | 2.5 | Managers see budget figures while they write a note the Employee reads, so the warning beside that field also names budget figures (§5.1). |
+| 2.6 | Procurement records an order it has placed with the supplier: `POST /api/requests/{id}/order` (§2.8). The request stays APPROVED and nothing on it changes, not even `updated_at`. No budget changes. At most one order counts per request, and it cannot be changed, corrected, cancelled or closed yet. |
+| 2.6 | New codes, all 409: `REQUEST_NOT_APPROVED`, `ORDER_NOT_TRACKED`, `ORDER_EXISTS` (with `details.order_status`) and `ORDER_CHANGED` (§4). |
+| 2.6 | **Every request that is APPROVED when v2.6 is deployed stays outside:** `approved_before_orders` is `true`, no order can be recorded for it, and its `updated_at` does not change. |
+| 2.6 | The staff detail gains `approved_before_orders`, `order`, `orders_recorded_in_error` and `history[].order` (§3.2, §3.6). **`allowed_actions` is no longer always empty on APPROVED:** Procurement gets `issue_order` while an order can be recorded. List rows, the Overview and the Finance endpoints are unchanged. |
+| 2.6 | New audit event ORDER_ISSUED. The Employee sees it, without supplier, amount or date. Which events an Employee may see is now a fixed list, applied in the query (§5). Database backstops in §7. |
 
 ## Conventions
 
-- Base path `/api`, JSON only. Timestamps ISO-8601 UTC. Money is a decimal **string** (`"2950.00"`) in requests and responses; input may have up to 2 decimals (`"7"`, `"7.5"`), responses always have 2. JSON numbers are refused (422).
+- Base path `/api`, JSON only. Timestamps ISO-8601 UTC. A date without a time is `YYYY-MM-DD`, a UTC day. Money is a decimal **string** (`"2950.00"`) in requests and responses; input may have up to 2 decimals (`"7"`, `"7.5"`), responses always have 2. JSON numbers are refused (422).
 - Success envelope: single resource `{ "data": { … } }`; list `{ "data": [ … ], "meta": { … } }`.
 - Every mutation on a request returns the updated request detail in the caller's role shape.
 - `allowed_actions` is a UI hint computed by the backend; the server enforces every action regardless.
@@ -85,6 +90,7 @@ Source of truth together with MVP requirements (revision 2) and the conceptual d
 | | `POST /api/requests/{id}/forward` | T2 (atomic), chooses the Manager, or both when two approvals are needed |
 | | `GET /api/managers` | Managers to choose from |
 | | `POST /api/requests/{id}/assignment` | Assign or reassign the Manager of one approval level (PENDING_APPROVAL) |
+| | `POST /api/requests/{id}/order` | Record an order already placed with the supplier (APPROVED) |
 | Manager | `POST /api/requests/{id}/approve` | T3, or the first of two approvals |
 | | `POST /api/requests/{id}/reject` | T4 |
 | Finance | `GET /api/departments` | Departments to choose from |
@@ -92,7 +98,8 @@ Source of truth together with MVP requirements (revision 2) and the conceptual d
 | | `GET /api/budgets/{id}`, `PATCH /api/budgets/{id}` | One budget with its changes; change its amount |
 
 No endpoint edits/deletes audit entries, deletes drafts, cancels, or sends back. No endpoint deletes a budget, edits or
-deletes its recorded changes, or creates a department.
+deletes its recorded changes, or creates a department. No endpoint places an order with a supplier, and none changes, corrects,
+cancels, closes or deletes a recorded one.
 
 ## 2. Error precedence (logical contract)
 
@@ -105,11 +112,11 @@ When more than one failure condition applies to a call, the response reflects th
    the request has moved on.
 3. 404 — resource does not exist or is not visible to the caller
 4. 422 — malformed input (shape, types, lengths, whitespace-only required text)
-5. 409 — current state, approval level, quotation revision, assignment or budget conflicts (checked under the row lock; a
+5. 409 — current state, approval level, quotation revision, assignment, order or budget conflicts (checked under the row lock; a
    duplicate budget by the unique key)
 6. 422 — data-dependent rules (submission completeness, quotation belongs to request, zero quotations, currency mismatch,
    the Managers chosen for each approval level, no budget or not enough of it when forwarding, a budget amount below what is
-   in use or unchanged)
+   in use or unchanged, an order date before the day of the final approval)
 
 > This describes **which outcome a client observes**, not the order in which framework middleware,
 > form requests or services physically execute. Implementations may evaluate checks in any order
@@ -180,6 +187,7 @@ department later does not change it. The Employee neither sends the department n
 | `POST /api/requests/{id}/forward` | SUBMITTED → PENDING_APPROVAL | `{ selected_quotation_id, recommendation_reason, expected_quotation_revision, assigned_manager_id, second_manager_id }` — see §2.3.1 | 200 staff detail, revision unchanged | 403, 404, 422 `VALIDATION_FAILED` (shape), 409 `ALREADY_FORWARDED` (PENDING_APPROVAL) / `REQUEST_FINAL` (APPROVED, REJECTED) / `QUOTATIONS_CHANGED`, 422 `NO_QUOTATIONS` / `VALIDATION_FAILED` (quotation not in request; user not a Manager; second Manager missing, not needed or the same) / `NO_BUDGET` / `BUDGET_EXCEEDED`. Any failure stores nothing. |
 | `GET /api/managers` | — | — | 200 `{ data: [ { id, name } ] }`, every MANAGER user, by name | 403 |
 | `POST /api/requests/{id}/assignment` | PENDING_APPROVAL (unchanged) | `{ level, assigned_manager_id, expected_assigned_manager_id, reason }` — see §2.5 | 200 staff detail | 403, 404, 422 `VALIDATION_FAILED`, 409 `NOT_PENDING_APPROVAL` (SUBMITTED) / `REQUEST_FINAL` / `APPROVAL_LEVEL_CHANGED` / `ASSIGNMENT_CHANGED`. Any failure stores nothing. |
+| `POST /api/requests/{id}/order` | APPROVED (unchanged) | `{ placed_on, previous_order_id }` — see §2.8 | 201 staff detail | 403, 404, 422 `VALIDATION_FAILED` (shape), 409 `REQUEST_NOT_APPROVED` (SUBMITTED, PENDING_APPROVAL, REJECTED) / `ORDER_NOT_TRACKED` / `ORDER_EXISTS` / `ORDER_CHANGED`, 422 `VALIDATION_FAILED` (`placed_on` before the day of the final approval). Any failure stores nothing. |
 
 #### 2.3.1 Forwarding rules
 
@@ -337,6 +345,9 @@ appear, not even as a count.
   - `selected_amount`: the selected quotation's amount, `null` while none is selected (always on SUBMITTED).
   - `approval_level`: 1 or 2, the level awaiting the Manager; `null` for Procurement.
 
+Orders (§2.8) change no figure here: `approved_value` counts decisions, whether or not an order is recorded, and an approved
+request without an order is not in `needs_action`.
+
 ### 2.7 Budgets (Finance)
 
 One budget is one department, one calendar year (UTC) and one currency. Budgets are never added, converted or used to cover
@@ -412,6 +423,46 @@ release or approve do not (their own history has it), but they do move the budge
 { "code": "BUDGET_CHANGED", "message": "The budget amount has changed; review and retry.", "details": { "current_amount": "60000.00" } }
 ```
 
+### 2.8 Orders
+
+The system places no orders. Procurement places the order with the supplier, outside the system, and **then** records it here. An
+order with `status` ISSUED means: Procurement recorded that it was placed on `placed_on`. The API does not check that with the
+supplier. The request stays APPROVED, which remains final.
+
+Only PROCUREMENT, any user with that role, may call `POST /api/requests/{id}/order` (403 `FORBIDDEN_ROLE` otherwise, before the
+request or the input is considered). A DRAFT, unknown or malformed id is 404. Input (422 `VALIDATION_FAILED`, before the resource
+state is considered):
+
+- `placed_on`: required string, a real calendar date in exactly the form `YYYY-MM-DD`, not after today. Days are UTC, like the
+  budget year, so shortly after midnight in Germany today's local date is still refused.
+- `previous_order_id`: must be present; `null` or integer ≥ 1 — the newest entry of `orders_recorded_in_error` the caller saw, `null`
+  when there was none. No endpoint puts a record in that list yet, so today it is always `null`.
+
+Supplier, amount, currency and lines are not input: the order is an exact copy of the selected quotation and the requested items.
+
+Under the request row lock, in this order (first failure wins):
+
+1. Status not APPROVED → 409 `REQUEST_NOT_APPROVED`. Also for REJECTED, not `REQUEST_FINAL`.
+2. The request was approved before orders were recorded in the system (`approved_before_orders`) → 409 `ORDER_NOT_TRACKED`.
+3. It already has an order that counts → 409 `ORDER_EXISTS` (`details: { current_status, order_status }`). This covers a repeated call
+   and a colleague who was faster.
+4. `previous_order_id` is not the newest record in `orders_recorded_in_error`, or is `null` although there is one → 409 `ORDER_CHANGED`.
+5. `placed_on` is before the UTC day of the final approval → 422 `VALIDATION_FAILED`, `errors.placed_on:
+   ["The date must not be earlier than the day of the final approval (2026-10-02, UTC)."]`. This compares days only. The day of the
+   approval itself is accepted whatever the time, so the API does not ensure that the order was placed after the approval.
+
+On success, in the same transaction: the order and its lines are stored, and one ORDER_ISSUED audit entry is written. Nothing on the
+request changes, not even `updated_at`, and no budget changes: the amount has been set aside since the approval.
+
+A request has at most one order that counts. A recorded order cannot be changed, corrected, cancelled or closed yet, so a wrong
+record blocks its request, and a wrong date stays. The server never retries, and a client must not resend after a 409: reload first.
+
+**Requests approved before v2.6** have `approved_before_orders: true`. Nobody recorded whether they were ordered, so they get no order,
+and their `order: null` says nothing about a purchase. Requests in any other status at that moment are not marked, and can get an
+order once they are approved.
+
+`allowed_actions` contains `issue_order` for Procurement exactly while checks 1 to 3 pass.
+
 ## 3. Example JSON
 
 ### 3.1 Employee views own approved request — full response
@@ -445,13 +496,21 @@ release or approve do not (their own history has it), but they do move the budge
 ```
 
 Absent by design (not null): `quotations`, `quotation_revision`, `forwarding`, any supplier/amount/reason, `owner`, actor
-names, (v2.3) `department`, and (v2.2) `approval`, `approval_policy`, `approval_level` and anything else about levels, thresholds or Managers.
+names, (v2.3) `department`, (v2.6) `approved_before_orders`, `order` and `orders_recorded_in_error`, and (v2.2) `approval`, `approval_policy`, `approval_level` and anything else about levels, thresholds or Managers.
 
 On a two-level request the history also gains the first approval, with the same six keys. Until the final decision `status`
 stays PENDING_APPROVAL and `decision` stays `null`:
 
 ```json
 { "event": "LEVEL_1_APPROVED", "from_status": "PENDING_APPROVAL", "to_status": "PENDING_APPROVAL", "actor_role": "MANAGER", "occurred_at": "2026-10-01T10:00:00Z", "note": "Fine for this quarter" }
+```
+
+Once Procurement has recorded an order (§2.8), the history gains this entry, again with the same six keys. `note` is always `null`, and
+nothing else in the response changes. `occurred_at` is when it was recorded, not the day the order was placed. The entry says
+that an order was recorded as placed, not that it still stands, so a client must not present it as a current state:
+
+```json
+{ "event": "ORDER_ISSUED", "from_status": "APPROVED", "to_status": "APPROVED", "actor_role": "PROCUREMENT", "occurred_at": "2026-10-05T08:12:44Z", "note": null }
 ```
 
 ### 3.2 Procurement views SUBMITTED request — full response
@@ -486,9 +545,12 @@ stays PENDING_APPROVAL and `decision` stays `null`:
     ],
     "forwarding": null,
     "decision": null,
+    "approved_before_orders": false,
+    "order": null,
+    "orders_recorded_in_error": [],
     "history": [
-      { "event": "CREATED",   "from_status": null,    "to_status": "DRAFT",     "actor": { "id": 1, "name": "Employee E", "role": "EMPLOYEE" }, "occurred_at": "2026-09-28T08:00:00Z", "note": null, "forwarding_snapshot": null, "assignment": null, "approval_level": null },
-      { "event": "SUBMITTED", "from_status": "DRAFT", "to_status": "SUBMITTED", "actor": { "id": 1, "name": "Employee E", "role": "EMPLOYEE" }, "occurred_at": "2026-09-28T08:20:11Z", "note": null, "forwarding_snapshot": null, "assignment": null, "approval_level": null }
+      { "event": "CREATED",   "from_status": null,    "to_status": "DRAFT",     "actor": { "id": 1, "name": "Employee E", "role": "EMPLOYEE" }, "occurred_at": "2026-09-28T08:00:00Z", "note": null, "forwarding_snapshot": null, "assignment": null, "approval_level": null, "order": null },
+      { "event": "SUBMITTED", "from_status": "DRAFT", "to_status": "SUBMITTED", "actor": { "id": 1, "name": "Employee E", "role": "EMPLOYEE" }, "occurred_at": "2026-09-28T08:20:11Z", "note": null, "forwarding_snapshot": null, "assignment": null, "approval_level": null, "order": null }
     ],
     "allowed_actions": ["add_quotation", "update_quotation", "delete_quotation", "forward"],
     "created_at": "2026-09-28T08:00:00Z",
@@ -512,6 +574,15 @@ there is none. Afterwards it is the one the request was forwarded against, or `n
 always the current ones of the whole budget (§2.7), not those at forwarding. Each quotation's `fits_budget_if_selected` says
 whether its amount is at most `available_amount` (`false` without a budget); `null` once the request is not SUBMITTED. It is a hint
 too: another request may reserve first.
+
+In every staff detail since v2.6:
+
+- `approved_before_orders`: `true` on a request approved before v2.6 (§2.8). It tells "no order recorded" from "not tracked".
+- `order`: `null`, or the order that counts, `{ id, status, placed_on, supplier_name, total_amount, currency, items, unsettled_request }` (§3.6). Each
+  item is `{ id, description, quantity, received_quantity }`, where `id` is the order line's, not the requested item's. In v2.6 `status` is
+  always `"ISSUED"`, and `received_quantity` and `unsettled_request` are always `null`.
+- `orders_recorded_in_error`: kept records of orders that were never placed, newest first, as `{ id, placed_on }`. Always `[]` in v2.6.
+- `history[].order`: `null` on every event but the order events (§3.6).
 
 ### 3.3 Forwarding
 
@@ -562,7 +633,8 @@ The history gains this entry (shown alone; earlier entries unchanged):
     "budget": { "id": 4, "department": { "id": 1, "name": "Operations" }, "year": 2026 }
   },
   "assignment": null,
-  "approval_level": null
+  "approval_level": null,
+  "order": null
 }
 ```
 
@@ -658,7 +730,8 @@ with `"allowed_actions": []`, and a decision from them is:
 ```
 
 `approve`/`reject` appear only for the current level's Manager on a PENDING_APPROVAL request. Procurement gets the
-assignment actions there (§2.5), and every role gets `[]` on APPROVED/REJECTED.
+assignment actions there (§2.5). On REJECTED every role gets `[]`. On APPROVED Procurement gets `["issue_order"]` while an order can be
+recorded (§2.8), otherwise `[]`, and Managers always get `[]`.
 
 `POST /api/requests/100/approve` `{ "expected_approval_level": 1, "comment": "OK for Q4" }` → 200 — **partial response**:
 
@@ -711,7 +784,7 @@ The history gains one entry (staff shape shown; the Employee sees it as `{ event
   "event": "REJECTED", "from_status": "PENDING_APPROVAL", "to_status": "REJECTED",
   "actor": { "id": 3, "name": "Manager M", "role": "MANAGER" },
   "occurred_at": "2026-10-02T09:14:03Z", "note": "Over budget this quarter",
-  "forwarding_snapshot": null, "assignment": null, "approval_level": 1
+  "forwarding_snapshot": null, "assignment": null, "approval_level": 1, "order": null
 }
 ```
 
@@ -741,7 +814,7 @@ The history gains the first approval; Manager N is now offered `["approve", "rej
   "event": "LEVEL_1_APPROVED", "from_status": "PENDING_APPROVAL", "to_status": "PENDING_APPROVAL",
   "actor": { "id": 3, "name": "Manager M", "role": "MANAGER" },
   "occurred_at": "2026-10-01T10:00:00Z", "note": "Fine for this quarter",
-  "forwarding_snapshot": null, "assignment": null, "approval_level": 1
+  "forwarding_snapshot": null, "assignment": null, "approval_level": 1, "order": null
 }
 ```
 
@@ -808,6 +881,76 @@ The comment/reason is **employee-visible** (`decision.note` and the history `not
 }
 ```
 
+### 3.6 Procurement records an order
+
+`POST /api/requests/100/order` `{ "placed_on": "2026-10-05", "previous_order_id": null }` → 201 — **partial response** (only changed
+fields shown; the real body is the full staff detail from §3.2):
+
+```json
+{
+  "data": {
+    "id": 100,
+    "status": "APPROVED",
+    "approved_before_orders": false,
+    "order": {
+      "id": 40,
+      "status": "ISSUED",
+      "placed_on": "2026-10-05",
+      "supplier_name": "Supplier B",
+      "total_amount": "2950.00",
+      "currency": "EUR",
+      "items": [
+        { "id": 90, "description": "Laptop", "quantity": 2, "received_quantity": null },
+        { "id": 91, "description": "Docking station", "quantity": 2, "received_quantity": null }
+      ],
+      "unsettled_request": null
+    },
+    "orders_recorded_in_error": [],
+    "allowed_actions": []
+  }
+}
+```
+
+The history gains this entry (staff shape shown; the Employee's is in §3.1). Of its `order` object only `order_id` and `placed_on` are
+set on ORDER_ISSUED:
+
+```json
+{
+  "event": "ORDER_ISSUED", "from_status": "APPROVED", "to_status": "APPROVED",
+  "actor": { "id": 2, "name": "Procurement P", "role": "PROCUREMENT" },
+  "occurred_at": "2026-10-05T08:12:44Z", "note": null,
+  "forwarding_snapshot": null, "assignment": null, "approval_level": null,
+  "order": {
+    "order_id": 40, "placed_on": "2026-10-05", "correction_request_id": null, "cancellation_request_id": null,
+    "replaces_request_id": null, "reason": null, "note": null, "released_amount": null
+  }
+}
+```
+
+409 the request is not approved, was approved before v2.6, already has an order, or the caller's `previous_order_id` is out of date:
+
+```json
+{ "code": "REQUEST_NOT_APPROVED", "message": "An order can be recorded only for an approved request.", "details": { "current_status": "PENDING_APPROVAL" } }
+```
+
+```json
+{ "code": "ORDER_NOT_TRACKED", "message": "This request was approved before orders were recorded in the system, so no order can be recorded for it.", "details": { "current_status": "APPROVED" } }
+```
+
+```json
+{ "code": "ORDER_EXISTS", "message": "An order has already been recorded for this request.", "details": { "current_status": "APPROVED", "order_status": "ISSUED" } }
+```
+
+```json
+{ "code": "ORDER_CHANGED", "message": "The order records of this request have changed; review and retry.", "details": { "current_status": "APPROVED" } }
+```
+
+422 the day is before the final approval:
+
+```json
+{ "code": "VALIDATION_FAILED", "message": "The given data was invalid.", "errors": { "placed_on": ["The date must not be earlier than the day of the final approval (2026-10-02, UTC)."] } }
+```
+
 ## 4. Error contract
 
 Error envelope (never wrapped in `data`):
@@ -816,7 +959,7 @@ Error envelope (never wrapped in `data`):
 { "code": "STABLE_CODE", "message": "Safe human-readable text", "errors": { "field": ["…"] }, "details": { "current_status": "…" } }
 ```
 
-`errors` only on 422; `details` only on 409 (`APPROVAL_LEVEL_CHANGED` adds `current_approval_level`;
+`errors` only on 422; `details` only on 409 (`APPROVAL_LEVEL_CHANGED` adds `current_approval_level`, `ORDER_EXISTS` adds `order_status`;
 the budget conflicts have only `budget_id` or `current_amount`, no `current_status`). Clients branch on `code`.
 
 | Status | Meaning | Codes |
@@ -824,7 +967,7 @@ the budget conflicts have only `budget_id` or `current_amount`, no `current_stat
 | 401 | No valid session | `UNAUTHENTICATED` |
 | 403 | Role may never perform this action; login from a non-stateful origin; or a Manager deciding a request whose current approval level is not theirs | `FORBIDDEN_ROLE`, `STATEFUL_ORIGIN_REQUIRED`, `NOT_ASSIGNED_MANAGER` |
 | 404 | Does not exist **or** not visible (indistinguishable) | `NOT_FOUND` |
-| 409 | Valid input, but current state/level/revision/assignment/budget forbids it; reload, never resend automatically | `REQUEST_NOT_DRAFT`, `QUOTATIONS_LOCKED`, `ALREADY_FORWARDED`, `QUOTATIONS_CHANGED`, `NOT_PENDING_APPROVAL`, `ALREADY_DECIDED`, `REQUEST_FINAL`, `ASSIGNMENT_CHANGED`, `APPROVAL_LEVEL_CHANGED`, `BUDGET_EXISTS`, `BUDGET_CHANGED` |
+| 409 | Valid input, but current state/level/revision/assignment/order/budget forbids it; reload, never resend automatically | `REQUEST_NOT_DRAFT`, `QUOTATIONS_LOCKED`, `ALREADY_FORWARDED`, `QUOTATIONS_CHANGED`, `NOT_PENDING_APPROVAL`, `ALREADY_DECIDED`, `REQUEST_FINAL`, `ASSIGNMENT_CHANGED`, `APPROVAL_LEVEL_CHANGED`, `BUDGET_EXISTS`, `BUDGET_CHANGED`, `REQUEST_NOT_APPROVED`, `ORDER_NOT_TRACKED`, `ORDER_EXISTS`, `ORDER_CHANGED` |
 | 419 | CSRF token missing/expired (Laravel default) | `CSRF_TOKEN_MISMATCH` |
 | 422 | Fixable input problem, or a forward the budget does not cover | `VALIDATION_FAILED`, `SUBMISSION_INCOMPLETE`, `CURRENCY_MISMATCH`, `NO_QUOTATIONS`, `NO_BUDGET`, `BUDGET_EXCEEDED` |
 | 429 | Login throttled | `TOO_MANY_ATTEMPTS` |
@@ -846,7 +989,7 @@ Refused attempts are never business-audited (AC5.3).
 State is checked only under the row lock, never in a policy, to avoid time-of-check/time-of-use races.
 Employee resources are explicit allow-lists; employee queries never load quotation data, and select only
 employee-safe columns of `purchase_requests` and `audit_entries` (never `department_id`, `budget_id`, `selected_quotation_id`,
-`recommendation_reason`, `assigned_manager_id`, the approval-level columns or the audit snapshot, reason, Manager and level
+`recommendation_reason`, `assigned_manager_id`, the approval-level columns, `approved_before_orders` or the audit snapshot, order details, reason, Manager and level
 columns). Both Manager
 assignment events reach the Employee as one generic `MANAGER_ASSIGNMENT_CHANGED` history entry (`actor_role`, time,
 `note: null`), never with Manager names, ids, the level or the reason. Next.js never filters fields.
@@ -855,6 +998,13 @@ The Employee sees the first approval of a two-level request as a LEVEL_1_APPROVE
 never a level number, the number of levels, the threshold or the policy. Accepted consequence: the event exists only on
 two-level requests, so an Employee who knows the policy can infer from it that the selected amount is at or above the
 threshold (and from an approval without it, that the amount is below).
+
+Which history events an Employee gets is a fixed list, applied in the query (v2.6): the eight events that existed before, and
+ORDER_ISSUED. An event that is not on the list never reaches them, so a new one stays hidden until it is added on purpose. (The list
+also names ORDER_RECORDED_IN_ERROR, ORDER_CLOSED and ORDER_CANCELLED, which no endpoint writes yet.)
+
+Orders are staff data (v2.6): the Employee learns that an order was recorded as placed, by which role and when, but never the supplier,
+the amount, the lines or `placed_on`. They are not told either that a request is outside order tracking. Finance sees nothing about orders.
 
 Budgets are staff data (v2.5): their figures would reveal amounts. An Employee gets no budget field, and nothing in their
 responses shows that a request waits because of a budget: it stays SUBMITTED. Procurement and Managers see the budget of a request
@@ -891,7 +1041,8 @@ calls the API, session store/lifetime, user provisioning (seeded only in MVP).
 ## 7. State-changing endpoints → acceptance criteria → audit
 
 **Business audit events: the five workflow steps CREATED, SUBMITTED, FORWARDED, APPROVED, REJECTED, (v2) the Manager
-assignment changes MANAGER_ASSIGNED and MANAGER_REASSIGNED, and (v2.2) the first of two approvals, LEVEL_1_APPROVED.**
+assignment changes MANAGER_ASSIGNED and MANAGER_REASSIGNED, (v2.2) the first of two approvals, LEVEL_1_APPROVED, and (v2.6)
+ORDER_ISSUED.**
 Draft edits, supplier changes, quotation create/edit/delete, login/logout and refused attempts create none. Budget changes
 are not request events either: they have their own append-only record, `budget_changes` (§2.7).
 
@@ -907,6 +1058,7 @@ are not request events either: they have their own append-only record, `budget_c
 | `POST …/approve` at level 1 of 2 | PENDING_APPROVAL (unchanged), level 1 → 2 | v2.2 | LEVEL_1_APPROVED |
 | `POST …/reject` at any level | → REJECTED | AC4.1, AC4.2 | REJECTED |
 | `POST …/assignment` | PENDING_APPROVAL (unchanged) | v2 | MANAGER_ASSIGNED (no previous Manager) / MANAGER_REASSIGNED |
+| `POST …/order` | APPROVED (unchanged) | v2.6 | ORDER_ISSUED |
 | `POST /api/budgets`, `PATCH /api/budgets/{id}` | — | v2.4 | none (one `budget_changes` entry) |
 | login/logout | — | N7 | none |
 
@@ -921,12 +1073,12 @@ Two forwards against one budget take turns: the second reads the figures the fir
 |---|---|
 | Forward | request, quotations, budget |
 | Rejection; final approval | request, budget |
-| First of two approvals; Manager assignment | request |
+| First of two approvals; Manager assignment; recording an order | request |
 | Finance changes the amount | budget |
 
 No action retries: a conflict, lock timeout or deadlock fails the call and stores nothing.
 Database backstop: `step` is a stored generated column derived from `event`
-(CREATED=0, SUBMITTED=1, FORWARDED=2, APPROVED=3, REJECTED=3) with `UNIQUE(purchase_request_id, step)`.
+(CREATED=0, SUBMITTED=1, FORWARDED=2, APPROVED=3, REJECTED=3; for orders see below) with `UNIQUE(purchase_request_id, step)`.
 So no workflow step repeats for a request, and a request cannot hold both APPROVED and REJECTED.
 The backstop does **not** enforce event order, `from_status`/`to_status` consistency, or agreement with
 `purchase_requests.status`; those rely on the row lock and the actions.
@@ -935,7 +1087,8 @@ Forwarding backstops (MySQL):
 
 - The FORWARDED entry, and only it, carries the staff-only snapshot (`restricted_details`: selected quotation id,
   supplier name, amount, currency, recommendation reason, quotation revision, since v2.2 both Managers, the number of levels
-  and the applied threshold, and since v2.5 the budget's id, department and year) — a CHECK requires it there and forbids it elsewhere.
+  and the applied threshold, and since v2.5 the budget's id, department and year) — a CHECK requires it there. The same column holds the
+  details of Manager assignment and order events (below); on every other event a CHECK forbids it.
 - `purchase_requests(selected_quotation_id, id)` references `quotations(id, purchase_request_id)`, so the selection is
   always one of the request's own quotations, and a selected quotation cannot be deleted or moved.
 - A CHECK ties the columns to the status: DRAFT/SUBMITTED have no selection and no reason; PENDING_APPROVAL/APPROVED/REJECTED
@@ -956,12 +1109,12 @@ Manager assignment backstops (MySQL, v2):
 - `purchase_requests.assigned_manager_id` references `users` (restrict). A CHECK forbids it on DRAFT/SUBMITTED; it may be NULL
   on PENDING_APPROVAL/APPROVED/REJECTED because requests forwarded before v2 have none.
 - Both assignment events get `step` NULL (the generated CASE has no ELSE). A unique index allows many NULLs, so they may
-  repeat while the one-per-step guarantee above is unchanged; a CHECK allows a NULL step only for these two events and
-  LEVEL_1_APPROVED (below).
+  repeat while the one-per-step guarantee above is unchanged; a CHECK allows a NULL step only for these two events,
+  LEVEL_1_APPROVED and eight order events (below).
 - `audit_entries.previous_manager_id` / `assigned_manager_id` (FK `users`) are set only on these events: MANAGER_ASSIGNED has no
   previous Manager, MANAGER_REASSIGNED has one that differs from the new one. A CHECK also requires PENDING_APPROVAL →
   PENDING_APPROVAL, `actor_role` PROCUREMENT, `note` NULL (the note is Employee-visible) and `restricted_details.reason`
-  a non-blank JSON string. `restricted_details` is required on FORWARDED and the two assignment events, forbidden elsewhere.
+  a non-blank JSON string. `restricted_details` is required on FORWARDED, the two assignment events and the order events, forbidden elsewhere.
 - At most one MANAGER_ASSIGNED per request: a generated `first_assignment` column with `UNIQUE(purchase_request_id, first_assignment)`.
 - Not enforced by the database: that an assigned user has the MANAGER role, or that the decider is the current level's
   Manager (other tables). Both are checked by the actions under the request row lock.
@@ -1019,10 +1172,28 @@ Backstops for budgets on requests (MySQL, v2.5):
   PENDING_APPROVAL and APPROVED requests that use the budget, that a newly forwarded request has a budget, and that the budget's
   year is that of the forwarding. One class (`BudgetReservation`) writes both totals, in the transaction that changes the status.
 
+Order backstops (MySQL, v2.6). The schema already lists eight order statuses and ten order events; endpoints write only ISSUED and
+ORDER_ISSUED:
+
+- `purchase_orders`: a generated `current_for_request_id` (the request, or NULL when the status is RECORDED_IN_ERROR) with a UNIQUE key, so
+  a request has at most one order that counts, in any of the other seven statuses.
+- `purchase_orders(purchase_request_id, quotation_id)` references `purchase_requests(id, selected_quotation_id)`: only the selected quotation.
+  `(quotation_id, supplier_id, currency, total_amount)` references the same columns of `quotations`: supplier, currency and amount
+  cannot differ from it, and it cannot be changed afterwards. Every foreign key is restrict, so nothing an order points to can be deleted.
+- `purchase_order_items`: `UNIQUE(purchase_order_id, requested_item_id)`. A CHECK requires `quantity` of at least 1 and a
+  `received_quantity` that is NULL or at most `quantity`.
+- `purchase_requests.approved_before_orders`: a CHECK allows it only on APPROVED.
+- Order events: a CHECK requires APPROVED → APPROVED, the `actor_role` that belongs to the event (PROCUREMENT for ORDER_ISSUED), `note`
+  NULL (the note is Employee-visible) and a numeric `restricted_details.order_id`; for the events not written yet also the reason and
+  the entry they answer, where the event has one. ORDER_CLOSED and ORDER_CANCELLED have step 4, the other eight step NULL.
+- Not enforced by the database: that the request is APPROVED and not marked, that the supplier name and the lines match their source,
+  the rules for `placed_on`, and that the order agrees with its audit entry. The action sees to these under the request row lock.
+- The schema change cannot be rolled back once an order event exists.
+
 ## 8. Open ambiguities
 
 1. N8/N9 vs N6: staff acting on a DRAFT get 404 (not "Request has not been submitted").
-2. Resolved: `ALREADY_DECIDED` for decision endpoints on APPROVED/REJECTED, `NOT_PENDING_APPROVAL` on SUBMITTED; `REQUEST_FINAL` for other actions on final requests.
+2. Resolved: `ALREADY_DECIDED` for decision endpoints on APPROVED/REJECTED, `NOT_PENDING_APPROVAL` on SUBMITTED; `REQUEST_FINAL` for other actions on final requests. Recording an order is the exception: `REQUEST_NOT_APPROVED` (§2.8).
 3. N26 resolved as 409 `REQUEST_NOT_DRAFT`.
 4. Resolved: approval `comment` is optional; missing, empty or whitespace-only is stored as null.
 5. Wrong password → 422 (keeps 401 meaning "no session").

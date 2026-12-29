@@ -75,9 +75,12 @@ export function staffRequest(overrides: Partial<StaffRequestDetail> = {}): Staff
     quotations,
     forwarding: null,
     decision: null,
+    approved_before_orders: false,
+    order: null,
+    orders_recorded_in_error: [],
     history: [
-      { event: 'CREATED', from_status: null, to_status: 'DRAFT', actor: { id: 1, name: 'Dev Employee', role: 'EMPLOYEE' }, occurred_at: '2026-09-28T08:00:00Z', note: null, approval_level: null, forwarding_snapshot: null, assignment: null },
-      { event: 'SUBMITTED', from_status: 'DRAFT', to_status: 'SUBMITTED', actor: { id: 1, name: 'Dev Employee', role: 'EMPLOYEE' }, occurred_at: '2026-09-28T08:20:11Z', note: null, approval_level: null, forwarding_snapshot: null, assignment: null },
+      { event: 'CREATED', from_status: null, to_status: 'DRAFT', actor: { id: 1, name: 'Dev Employee', role: 'EMPLOYEE' }, occurred_at: '2026-09-28T08:00:00Z', note: null, approval_level: null, forwarding_snapshot: null, assignment: null, order: null },
+      { event: 'SUBMITTED', from_status: 'DRAFT', to_status: 'SUBMITTED', actor: { id: 1, name: 'Dev Employee', role: 'EMPLOYEE' }, occurred_at: '2026-09-28T08:20:11Z', note: null, approval_level: null, forwarding_snapshot: null, assignment: null, order: null },
     ],
     allowed_actions:
       quotations.length > 0
@@ -138,6 +141,7 @@ export function pendingRequest(overrides: Partial<StaffRequestDetail> = {}): Sta
           budget: { id: 7, department: { id: 1, name: 'Operations' }, year: 2027 },
         },
         assignment: null,
+        order: null,
       },
     ],
     allowed_actions: ['approve', 'reject'],
@@ -184,9 +188,10 @@ const firstApproval: StaffHistoryEntry = {
   approval_level: 1,
   forwarding_snapshot: null,
   assignment: null,
+  order: null,
 };
 
-/** `request` after a Manager's decision, as the API returns it (every role gets no actions). */
+/** `request` after a Manager's decision, as the API returns it to a Manager (no actions). */
 export function decided(
   request: StaffRequestDetail,
   outcome: 'APPROVED' | 'REJECTED',
@@ -203,7 +208,7 @@ export function decided(
     decision: { outcome, note, decided_by: decidedBy, decided_at: decidedAt, approval_level: level },
     history: [
       ...request.history,
-      { event: outcome, from_status: 'PENDING_APPROVAL', to_status: outcome, actor: decidedBy, occurred_at: decidedAt, note, approval_level: level, forwarding_snapshot: null, assignment: null },
+      { event: outcome, from_status: 'PENDING_APPROVAL', to_status: outcome, actor: decidedBy, occurred_at: decidedAt, note, approval_level: level, forwarding_snapshot: null, assignment: null, order: null },
     ],
   };
 }

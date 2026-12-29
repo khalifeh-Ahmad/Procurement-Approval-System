@@ -16,8 +16,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
  * Procurement/Manager request detail (AC6.3). `department`, `budget`, `assigned_manager`, `approval`,
- * `approval_policy`, `forwarding`, every `approval_level` and each history entry's `forwarding_snapshot` and `assignment`
- * are staff-only (AC6.2).
+ * `approval_policy`, `forwarding`, `approved_before_orders`, `order`, `orders_recorded_in_error`, every `approval_level`
+ * and each history entry's `forwarding_snapshot`, `assignment` and `order` are staff-only (AC6.2).
  *
  * `assigned_manager` (level 1) and `approval.second_manager` (level 2) are the CURRENT Managers;
  * `forwarding_snapshot` holds the ones chosen at forwarding time and never changes. They differ after
@@ -44,6 +44,7 @@ class StaffRequestDetail extends JsonResource
 
         $purchaseRequest->load([
             'owner', 'department', 'assignedManager', 'secondManager', 'items', 'quotations',
+            'order.items', 'ordersRecordedInError',
             'auditEntries.actor', 'auditEntries.previousManager', 'auditEntries.assignedManager',
         ]);
 
@@ -97,6 +98,28 @@ class StaffRequestDetail extends JsonResource
                 'decided_at' => $this->iso($decision->occurred_at),
                 'approval_level' => $this->approvalLevelOf($decision),
             ],
+            // Approved before orders were recorded here: `order` stays null, and that says nothing about a purchase.
+            'approved_before_orders' => $this->approved_before_orders,
+            'order' => $this->order === null ? null : [
+                'id' => $this->order->id,
+                'status' => $this->order->status->value,
+                'placed_on' => $this->order->placed_on,
+                'supplier_name' => $this->order->supplier_name,
+                'total_amount' => $this->order->total_amount,
+                'currency' => $this->order->currency,
+                'items' => $this->order->items->map(fn ($item) => [
+                    'id' => $item->id,
+                    'description' => $item->description,
+                    'quantity' => $item->quantity,
+                    'received_quantity' => $item->received_quantity,
+                ])->all(),
+                // Always null so far: nothing can be asked for yet.
+                'unsettled_request' => null,
+            ],
+            'orders_recorded_in_error' => $this->ordersRecordedInError->map(fn ($order) => [
+                'id' => $order->id,
+                'placed_on' => $order->placed_on,
+            ])->all(),
             'history' => $this->auditEntries->map(fn ($entry) => [
                 'event' => $entry->event->value,
                 'from_status' => $entry->from_status?->value,
@@ -107,6 +130,7 @@ class StaffRequestDetail extends JsonResource
                 'forwarding_snapshot' => $this->snapshotOf($entry),
                 'assignment' => $this->assignmentOf($entry),
                 'approval_level' => $this->approvalLevelOf($entry),
+                'order' => $this->orderDetailsOf($entry),
             ])->all(),
             'allowed_actions' => $this->allowedActions($request),
             'created_at' => $this->iso($this->created_at),
@@ -139,6 +163,10 @@ class StaffRequestDetail extends JsonResource
             return $this->quotations->isEmpty()
                 ? ['add_quotation', 'update_quotation', 'delete_quotation']
                 : ['add_quotation', 'update_quotation', 'delete_quotation', 'forward'];
+        }
+
+        if ($role === Role::Procurement && $this->status === RequestStatus::Approved) {
+            return $this->order === null && ! $this->approved_before_orders ? ['issue_order'] : [];
         }
 
         return [];
@@ -190,6 +218,27 @@ class StaffRequestDetail extends JsonResource
             'previous_manager' => $this->userRef($entry->previousManager),
             'assigned_manager' => $this->userRef($entry->assignedManager),
             'reason' => $entry->restricted_details['reason'],
+        ];
+    }
+
+    /** Null for every event but the order events; a key that does not apply to the event is null. */
+    private function orderDetailsOf($entry): ?array
+    {
+        if (! $entry->event->isOrder()) {
+            return null;
+        }
+
+        $details = $entry->restricted_details;
+
+        return [
+            'order_id' => $details['order_id'],
+            'placed_on' => $details['placed_on'] ?? null,
+            'correction_request_id' => $details['correction_request_id'] ?? null,
+            'cancellation_request_id' => $details['cancellation_request_id'] ?? null,
+            'replaces_request_id' => $details['replaces_request_id'] ?? null,
+            'reason' => $details['reason'] ?? null,
+            'note' => $details['note'] ?? null,
+            'released_amount' => $details['released_amount'] ?? null,
         ];
     }
 

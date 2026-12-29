@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Actions\CreateDraft;
 use App\Actions\ReplaceDraft;
 use App\Actions\SubmitRequest;
+use App\Enums\AuditEvent;
 use App\Http\Requests\ListRequestsRequest;
 use App\Http\Requests\SaveDraftRequest;
 use App\Http\Resources\Employee\EmployeeRequestDetail;
@@ -86,10 +87,10 @@ class PurchaseRequestController extends Controller
             return StaffRequestDetail::for($purchaseRequest);
         }
 
-        // Employee path loads only employee-safe relations and audit columns (never restricted_details).
+        // Employee path loads only employee-safe relations, audit events and audit columns (never restricted_details).
         return new EmployeeRequestDetail($purchaseRequest->load([
             'items',
-            'auditEntries' => fn ($query) => $query->select(AuditEntry::EMPLOYEE_COLUMNS),
+            'auditEntries' => fn ($query) => $query->select(AuditEntry::EMPLOYEE_COLUMNS)->whereIn('event', AuditEvent::VISIBLE_TO_EMPLOYEE),
         ]));
     }
 }

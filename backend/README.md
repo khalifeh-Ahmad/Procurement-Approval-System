@@ -1,6 +1,6 @@
 # Procurement & Approval System — Laravel API
 
-Slice 1: session auth, Employee drafts and submission. Slice 2: Procurement suppliers and quotations on SUBMITTED requests. Slice 3: forwarding to the Manager. Slice 4: Manager approve/reject (one decision level). Slice 8: one responsible Manager per forwarded request (chosen when forwarding, reassigned only by Procurement, audited). Slice 10: two approvals, by two different Managers, when the selected amount reaches a demo threshold. Slice 11: every Employee has a department, copied to the request at submission; Finance maintains one budget per department, year and currency; forwarding reserves the selected amount in it, a rejection releases it and the final approval keeps it as approved. See `../docs/api-contract.md`.
+Slice 1: session auth, Employee drafts and submission. Slice 2: Procurement suppliers and quotations on SUBMITTED requests. Slice 3: forwarding to the Manager. Slice 4: Manager approve/reject (one decision level). Slice 8: one responsible Manager per forwarded request (chosen when forwarding, reassigned only by Procurement, audited). Slice 10: two approvals, by two different Managers, when the selected amount reaches a demo threshold. Slice 11: every Employee has a department, copied to the request at submission; Finance maintains one budget per department, year and currency; forwarding reserves the selected amount in it, a rejection releases it and the final approval keeps it as approved. Slice 12 (in progress): Procurement records the order it has placed for an approved request. See `../docs/api-contract.md`.
 
 ## Local setup
 
@@ -179,6 +179,8 @@ in integer cents, and never converts between currencies.
 | Role-specific response shapes | `app/Http/Resources/Employee/*`, `app/Http/Resources/Staff/*` |
 | Budgets: create, change the amount, record who and why | `app/Actions/CreateBudget.php`, `ChangeBudgetAmount.php` (one transaction, budget row lock), `app/Models/BudgetChange.php` |
 | Budgets: reserve, release, approve (the only code that changes both totals) | `app/Support/BudgetReservation.php`, called last by `ForwardRequest` and `DecideRequest`: lock order request, quotations, budget |
+| Orders: record one that was placed with the supplier (changes neither the request nor a budget) | `app/Actions/RecordOrder.php`, `app/Models/PurchaseOrder.php` |
+| Which history events an Employee may see | `AuditEvent::VISIBLE_TO_EMPLOYEE`, applied in `PurchaseRequestController::detail()` |
 | Money input rule, comparing and subtracting in integer cents | `app/Support/Money.php` |
 | How many approvals an amount needs | `config/procurement.php` (`approval_thresholds`) + `app/Support/ApprovalPolicy.php` |
 | Who may decide now | `PurchaseRequest::currentApproverId()` / `scopeActionableFor()` |

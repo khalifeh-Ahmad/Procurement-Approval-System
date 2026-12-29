@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\OrderStatus;
 use App\Enums\RequestStatus;
 use App\Enums\Role;
 use Database\Factories\PurchaseRequestFactory;
@@ -10,6 +11,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class PurchaseRequest extends Model
 {
@@ -19,11 +21,12 @@ class PurchaseRequest extends Model
     // Nothing is mass-assignable: the domain actions set every column explicitly.
     protected $guarded = ['*'];
 
-    // Staff-only department, budget, forwarding, assignment and approval-level data (AC6.2): never serialised by accident.
+    // Staff-only department, budget, forwarding, assignment, approval-level and order data (AC6.2): never serialised by accident.
     // (The number of levels would tell an Employee that the amount is above the threshold.)
     protected $hidden = [
         'department_id', 'budget_id', 'selected_quotation_id', 'recommendation_reason', 'assigned_manager_id',
         'approval_levels', 'current_approval_level', 'approval_threshold', 'second_manager_id',
+        'approved_before_orders',
     ];
 
     protected function casts(): array
@@ -39,12 +42,13 @@ class PurchaseRequest extends Model
             'current_approval_level' => 'integer',
             'approval_threshold' => 'decimal:2',
             'second_manager_id' => 'integer',
+            'approved_before_orders' => 'boolean',
         ];
     }
 
     /**
      * The only columns Employee reads select (AC6.2): never the department, the budget, the
-     * selection, the recommendation reason or the assigned Manager.
+     * selection, the recommendation reason, the assigned Manager or the order marker.
      * With Model::shouldBeStrict, touching any other attribute on an Employee read throws.
      */
     public const EMPLOYEE_COLUMNS = ['id', 'owner_id', 'title', 'justification', 'currency', 'status', 'created_at', 'updated_at'];
@@ -102,6 +106,21 @@ class PurchaseRequest extends Model
     public function quotations(): HasMany
     {
         return $this->hasMany(Quotation::class)->orderBy('id');
+    }
+
+    /**
+     * The order that counts (staff-only), in any status but RECORDED_IN_ERROR; at most one (unique key). Read through
+     * the generated column, so records confirmed as errors are never taken for it.
+     */
+    public function order(): HasOne
+    {
+        return $this->hasOne(PurchaseOrder::class, 'current_for_request_id');
+    }
+
+    /** Kept records of orders that were never placed (staff-only), newest first. */
+    public function ordersRecordedInError(): HasMany
+    {
+        return $this->hasMany(PurchaseOrder::class)->where('status', OrderStatus::RecordedInError)->orderByDesc('id');
     }
 
     public function auditEntries(): HasMany

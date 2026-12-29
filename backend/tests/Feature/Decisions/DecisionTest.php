@@ -117,7 +117,7 @@ class DecisionTest extends TestCase
 
         $this->assertSame(['CREATED', 'SUBMITTED', 'FORWARDED', 'APPROVED'], array_column($data['history'], 'event'));
         $this->assertSame(
-            ['event' => 'APPROVED', 'from_status' => 'PENDING_APPROVAL', 'to_status' => 'APPROVED', 'actor' => ['id' => $this->manager->id, 'name' => $this->manager->name, 'role' => 'MANAGER'], 'occurred_at' => $data['decision']['decided_at'], 'note' => 'OK for Q4', 'forwarding_snapshot' => null, 'assignment' => null, 'approval_level' => 1],
+            ['event' => 'APPROVED', 'from_status' => 'PENDING_APPROVAL', 'to_status' => 'APPROVED', 'actor' => ['id' => $this->manager->id, 'name' => $this->manager->name, 'role' => 'MANAGER'], 'occurred_at' => $data['decision']['decided_at'], 'note' => 'OK for Q4', 'forwarding_snapshot' => null, 'assignment' => null, 'approval_level' => 1, 'order' => null],
             $data['history'][3],
         );
 
@@ -422,12 +422,18 @@ class DecisionTest extends TestCase
         $this->actingAs($this->manager())->getJson("/api/requests/{$this->request->id}")->assertJsonPath('data.allowed_actions', []);
     }
 
-    public function test_decided_requests_offer_no_actions_to_anyone(): void
+    public function test_decided_requests_offer_nothing_but_recording_the_order_of_an_approved_one_to_procurement(): void
     {
-        $this->approve()->assertOk();
+        $rejected = $this->request;
+        $this->reject()->assertOk();
+        $approved = $this->pendingRequestWithHistory($this->owner);
+        $this->approve(request: $approved)->assertOk();
 
         foreach ([$this->manager, $this->procurement, $this->owner] as $user) {
-            $this->actingAs($user)->getJson("/api/requests/{$this->request->id}")->assertOk()->assertJsonPath('data.allowed_actions', []);
+            $offered = fn (PurchaseRequest $request) => $this->actingAs($user)->getJson("/api/requests/{$request->id}")->assertOk()->json('data.allowed_actions');
+
+            $this->assertSame([], $offered($rejected), "{$user->role->value}, rejected");
+            $this->assertSame($user === $this->procurement ? ['issue_order'] : [], $offered($approved), "{$user->role->value}, approved");
         }
     }
 
