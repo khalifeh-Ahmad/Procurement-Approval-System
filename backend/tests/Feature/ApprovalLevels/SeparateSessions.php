@@ -14,11 +14,12 @@ use Symfony\Component\Process\Process;
  */
 trait SeparateSessions
 {
-    private function separateSession(User $as, string $path, array $body, string $method = 'POST'): Process
+    /** With $pauseBefore, the session stops before its first statement that starts so, until pausedTogether() lets it go on. */
+    private function separateSession(User $as, string $path, array $body, string $method = 'POST', ?string $pauseBefore = null): Process
     {
         // Explicit, not only inherited: the child must load .env.testing and never .env.
         return new Process(
-            [PHP_BINARY, __DIR__.'/separate-session.php', json_encode(['user' => $as->id, 'method' => $method, 'path' => $path, 'body' => $body])],
+            [PHP_BINARY, __DIR__.'/separate-session.php', json_encode(['user' => $as->id, 'method' => $method, 'path' => $path, 'body' => $body, 'pause_before' => $pauseBefore])],
             base_path(),
             ['APP_ENV' => 'testing', 'DB_CONNECTION' => 'mysql', 'DB_DATABASE' => 'procurement_test', 'DB_USERNAME' => 'procurement_test', 'DB_URL' => ''],
             timeout: 30,
@@ -38,12 +39,12 @@ trait SeparateSessions
         return json_decode($match[1], true);
     }
 
-    /** The other party's request, complete and committed; it must succeed. */
-    private function otherSession(User $as, PurchaseRequest $request, string $action, array $body): void
+    /** The other party's request, complete and committed; it must succeed (with $status). */
+    private function otherSession(User $as, PurchaseRequest $request, string $action, array $body, int $status = 200): void
     {
         $process = $this->process($as, $request, $action, $body);
         $process->run();
-        $this->assertSame(200, $this->resultOf($process)['status'], $process->getOutput());
+        $this->assertSame($status, $this->resultOf($process)['status'], $process->getOutput());
     }
 
     /** Runs $other when this session is about to execute the first statement containing every given part. */
@@ -95,6 +96,33 @@ trait SeparateSessions
         } finally {
             $holder->rollBack();
             DB::purge('lock_holder');
+            foreach ($sessions as $session) {
+                if ($session->isStarted()) {
+                    $session->wait();
+                }
+            }
+        }
+
+        return array_map($this->resultOf(...), $sessions);
+    }
+
+    /** Starts sessions made with $pauseBefore, lets them go on only once all of them have stopped there, and returns their results. */
+    private function pausedTogether(Process ...$sessions): array
+    {
+        config(['database.connections.lock_holder' => config('database.connections.'.config('database.default'))]);
+        $this->assertSame(1, DB::connection('lock_holder')->scalar("select get_lock('separate-session', 0)"));
+
+        try {
+            array_map(fn (Process $session) => $session->start(), $sessions);
+            $deadline = microtime(true) + 20;
+            do {
+                usleep(20_000);
+                $output = array_map(fn (Process $session) => $session->getOutput().$session->getErrorOutput(), $sessions);
+                $this->assertLessThan($deadline, microtime(true), 'Every session stops: '.implode($output));
+                $this->assertStringNotContainsString('RESULT', implode($output), 'No session finishes without stopping');
+            } while (array_filter($output, fn (string $text) => ! str_contains($text, "PAUSED\n")) !== []);
+        } finally {
+            DB::purge('lock_holder'); // releases the named lock
             foreach ($sessions as $session) {
                 if ($session->isStarted()) {
                     $session->wait();

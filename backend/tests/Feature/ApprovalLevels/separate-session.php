@@ -5,6 +5,8 @@
  *   php separate-session.php '{"user":1,"method":"POST","path":"/api/requests/1/approve","body":{...}}'
  * "method" is POST unless given. Prints LOCKING purchase_requests and LOCKING budgets, each just before the
  * first statement that locks a row there (creating a budget does so in its insert), then RESULT {json}.
+ * With "pause_before", prints PAUSED before the first statement that starts so, and goes on once it gets the named
+ * lock 'separate-session'.
  * Refuses to run on anything but the isolated test database.
  */
 
@@ -37,6 +39,16 @@ DB::connection()->beforeExecuting(function (string $sql) use (&$announced) {
             $announced[] = $table;
             fwrite(STDOUT, "LOCKING $table\n");
         }
+    }
+});
+
+$pauseBefore = $call['pause_before'] ?? null;
+DB::connection()->beforeExecuting(function (string $sql) use (&$pauseBefore) {
+    if ($pauseBefore !== null && str_starts_with($sql, $pauseBefore)) {
+        $pauseBefore = null;
+        fwrite(STDOUT, "PAUSED\n");
+        DB::scalar("select get_lock('separate-session', 20)");
+        DB::scalar("select release_lock('separate-session')");
     }
 });
 
