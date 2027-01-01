@@ -77,6 +77,40 @@ class OrderConfidentialityTest extends TestCase
         $this->assertSame($expected, $this->employeeView($request));
     }
 
+    public function test_the_employee_sees_a_correction_only_once_it_is_confirmed(): void
+    {
+        $request = $this->approved();
+        $order = $this->record($request, ['placed_on' => '2026-12-10'])->assertCreated()->json('data.order.id');
+        $bytes = fn () => array_map(fn (string $path) => $this->actingAs($this->owner)->getJson($path)->assertOk()->getContent(), ["/api/requests/{$request->id}", '/api/requests']);
+        $before = [$this->employeeView($request), $bytes()];
+        // Each on a later day, so a changed updated_at would show.
+        $unseen = function () use ($request, $bytes, $before): void {
+            $this->assertSame($before, [$this->employeeView($request), $bytes()]);
+            $this->travel(1)->days();
+        };
+
+        $unseen();
+        $asked = $this->ask($request, $order);
+        $unseen();
+        $this->answer($this->procurement, $request, 'withdraw', $asked);
+        $unseen();
+        $asked = $this->ask($request, $order);
+        $unseen();
+        $this->answer($this->alpha, $request, 'decline', $asked);
+        $unseen();
+        $asked = $this->ask($request, $order, $asked);
+        $unseen();
+        $this->travelTo('2026-12-20 10:20:30');
+        $this->answer($this->alpha, $request, 'confirm', $asked);
+
+        $expected = $before[0];
+        $expected['detail']['data']['history'][] = [
+            'event' => 'ORDER_RECORDED_IN_ERROR', 'from_status' => 'APPROVED', 'to_status' => 'APPROVED',
+            'actor_role' => 'MANAGER', 'occurred_at' => '2026-12-20T10:20:30Z', 'note' => null,
+        ];
+        $this->assertSame($expected, $this->employeeView($request));
+    }
+
     public function test_the_employee_is_not_told_that_a_request_is_not_tracked(): void
     {
         $request = $this->approved();
@@ -133,8 +167,17 @@ class OrderConfidentialityTest extends TestCase
         );
         $before = $budgets();
 
-        $this->record($request)->assertCreated();
+        $order = $this->record($request)->assertCreated()->json('data.order.id');
+        $this->assertSame($before, $budgets());
 
+        $asked = $this->ask($request, $order);
+        $this->assertSame($before, $budgets());
+        $this->answer($this->procurement, $request, 'withdraw', $asked);
+        $this->assertSame($before, $budgets());
+        $asked = $this->ask($request, $order);
+        $this->answer($this->alpha, $request, 'decline', $asked);
+        $this->assertSame($before, $budgets());
+        $this->answer($this->alpha, $request, 'confirm', $this->ask($request, $order, $asked));
         $this->assertSame($before, $budgets());
         foreach (['/api/requests', "/api/requests/{$request->id}"] as $path) {
             $this->assertApiError($this->actingAs($finance)->getJson($path), 403, 'FORBIDDEN_ROLE');
