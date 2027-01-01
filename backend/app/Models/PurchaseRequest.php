@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\AuditEvent;
 use App\Enums\OrderStatus;
 use App\Enums\RequestStatus;
 use App\Enums\Role;
@@ -128,6 +129,17 @@ class PurchaseRequest extends Model
         return $this->hasMany(AuditEntry::class)->orderBy('id');
     }
 
+    /** The ORDER_CORRECTION_REQUESTED entry (staff-only) that is pending or was declined; null when the order has none. */
+    public function currentCorrectionRequest(): ?AuditEntry
+    {
+        if (! in_array($this->order?->status, [OrderStatus::CorrectionRequested, OrderStatus::CorrectionDeclined], true)) {
+            return null;
+        }
+
+        return $this->auditEntries->last(fn (AuditEntry $entry) => $entry->event === AuditEvent::OrderCorrectionRequested
+            && $entry->restricted_details['order_id'] === $this->order->id);
+    }
+
     /**
      * The single visibility rule (AC6.1, AC6.3, N1, N6):
      * an Employee sees only their own requests (drafts included);
@@ -149,7 +161,9 @@ class PurchaseRequest extends Model
     /**
      * The Manager of the current approval level: the only one who may decide while the request is
      * PENDING_APPROVAL. NULL on a legacy request without a Manager. scopeActionableFor() is the same
-     * rule as a query; change them together.
+     * rule as a query; change them together. Once APPROVED, it is the Manager who gave the final approval
+     * and alone answers an order correction (SettleOrderCorrection); StaffRequestDetail names them as
+     * confirming_manager by the same rule.
      */
     public function currentApproverId(): ?int
     {

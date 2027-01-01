@@ -29,6 +29,8 @@ return [
         'assignment_reason' => 2000,
         // Finance's reason for creating a budget or changing its amount.
         'budget_reason' => 2000,
+        // Why an order was never placed, or why that is withdrawn or declined (staff-only).
+        'order_reason' => 2000,
         // Not in the contract: supplier limits follow the title/justification limits.
         'supplier_name' => 200,
         'contact_details' => 2000,

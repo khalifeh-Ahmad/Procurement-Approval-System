@@ -3,6 +3,7 @@
 namespace App\Http\Resources\Staff;
 
 use App\Enums\AuditEvent;
+use App\Enums\OrderStatus;
 use App\Enums\RequestStatus;
 use App\Enums\Role;
 use App\Http\Resources\BudgetResource;
@@ -113,8 +114,7 @@ class StaffRequestDetail extends JsonResource
                     'quantity' => $item->quantity,
                     'received_quantity' => $item->received_quantity,
                 ])->all(),
-                // Always null so far: nothing can be asked for yet.
-                'unsettled_request' => null,
+                'unsettled_request' => $this->unsettledRequest(),
             ],
             'orders_recorded_in_error' => $this->ordersRecordedInError->map(fn ($order) => [
                 'id' => $order->id,
@@ -166,7 +166,18 @@ class StaffRequestDetail extends JsonResource
         }
 
         if ($role === Role::Procurement && $this->status === RequestStatus::Approved) {
-            return $this->order === null && ! $this->approved_before_orders ? ['issue_order'] : [];
+            return match ($this->order?->status) {
+                null => $this->approved_before_orders ? [] : ['issue_order'],
+                OrderStatus::Issued => ['request_order_correction'],
+                OrderStatus::CorrectionRequested => ['withdraw_order_correction'],
+                OrderStatus::CorrectionDeclined => ['withdraw_order_correction', 'request_order_correction'],
+                default => [],
+            };
+        }
+
+        // Only the Manager who gave the final approval, and only while a correction is pending.
+        if ($role === Role::Manager && $this->order?->status === OrderStatus::CorrectionRequested && $this->currentApproverId() === $user->id) {
+            return ['confirm_order_correction', 'decline_order_correction'];
         }
 
         return [];
@@ -221,6 +232,29 @@ class StaffRequestDetail extends JsonResource
         ];
     }
 
+    /** The correction that is pending or was declined; null when the order has none. `order.status` says which. */
+    private function unsettledRequest(): ?array
+    {
+        $asked = $this->currentCorrectionRequest();
+
+        if ($asked === null) {
+            return null;
+        }
+
+        $declined = $this->auditEntries->first(fn ($entry) => $entry->event === AuditEvent::OrderCorrectionDeclined
+            && $entry->restricted_details['correction_request_id'] === $asked->id);
+
+        return [
+            'id' => $asked->id,
+            'reason' => $asked->restricted_details['reason'],
+            'requested_by' => $this->actorOf($asked),
+            'requested_at' => $this->iso($asked->occurred_at),
+            // The Manager of currentApproverId(): the one who gave the final approval.
+            'confirming_manager' => $this->userRef($this->current_approval_level === 2 ? $this->secondManager : $this->assignedManager),
+            'decline_reason' => $declined?->restricted_details['reason'],
+        ];
+    }
+
     /** Null for every event but the order events; a key that does not apply to the event is null. */
     private function orderDetailsOf($entry): ?array
     {
@@ -233,7 +267,8 @@ class StaffRequestDetail extends JsonResource
         return [
             'order_id' => $details['order_id'],
             'placed_on' => $details['placed_on'] ?? null,
-            'correction_request_id' => $details['correction_request_id'] ?? null,
+            // On the entry that asks, its own id: the one a withdrawal, decline or confirmation names.
+            'correction_request_id' => $entry->event === AuditEvent::OrderCorrectionRequested ? $entry->id : $details['correction_request_id'] ?? null,
             'cancellation_request_id' => $details['cancellation_request_id'] ?? null,
             'replaces_request_id' => $details['replaces_request_id'] ?? null,
             'reason' => $details['reason'] ?? null,

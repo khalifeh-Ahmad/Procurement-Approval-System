@@ -27,7 +27,7 @@ class EmployeeConfidentialityTest extends TestCase
         'department', 'department_id', 'current_level', 'current_approval_level', 'threshold', 'approval_threshold', 'second_manager', 'second_manager_id',
         'budget', 'budget_id', 'fits_budget_if_selected', 'year', 'reserved_amount', 'approved_amount', 'available_amount',
         'approved_before_orders', 'order', 'orders', 'orders_recorded_in_error', 'order_id', 'order_status', 'placed_on', 'received_quantity',
-        'unsettled_request', 'correction_request_id', 'cancellation_request_id', 'replaces_request_id', 'released_amount',
+        'unsettled_request', 'requested_by', 'requested_at', 'confirming_manager', 'decline_reason', 'correction_request_id', 'cancellation_request_id', 'replaces_request_id', 'released_amount',
     ];
 
     public function test_employee_detail_has_exactly_the_allowed_keys(): void

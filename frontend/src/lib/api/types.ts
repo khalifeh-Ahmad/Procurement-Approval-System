@@ -8,7 +8,7 @@ export type RequestStatus = 'DRAFT' | 'SUBMITTED' | 'PENDING_APPROVAL' | 'APPROV
 /**
  * Staff history events. The two Manager assignment events do not change the status and may repeat.
  * LEVEL_1_APPROVED is the first of two approvals: the request stays PENDING_APPROVAL.
- * The order events keep it APPROVED; the API records only ORDER_ISSUED so far.
+ * The order events keep it APPROVED; the API does not record the cancellation events and ORDER_CLOSED yet.
  */
 export type AuditEvent =
   | 'CREATED'
@@ -186,7 +186,7 @@ export interface AssignmentChange {
   reason: string;
 }
 
-/** Every status but RECORDED_IN_ERROR counts as the request's order. The API writes only ISSUED so far. */
+/** Every status but RECORDED_IN_ERROR counts as the request's order. The API does not write the CANCELLATION_ statuses, CLOSED and CANCELLED yet. */
 export type OrderStatus =
   | 'ISSUED'
   | 'CORRECTION_REQUESTED'
@@ -208,8 +208,18 @@ export interface Order {
   currency: string;
   /** `id` is the order line's, not the requested item's. `received_quantity` is always null so far. */
   items: { id: number; description: string; quantity: number; received_quantity: number | null }[];
-  /** Always null so far. */
-  unsettled_request: null;
+  /** The correction that is pending or was declined; `status` says which. Null on every other status. */
+  unsettled_request: {
+    /** Sent back to withdraw, decline or confirm this request, or to replace it after a decline. */
+    id: number;
+    reason: string;
+    requested_by: Actor;
+    requested_at: string;
+    /** The Manager who gave the final approval: the only one who may confirm or decline. */
+    confirming_manager: UserRef;
+    /** Null while pending. */
+    decline_reason: string | null;
+  } | null;
 }
 
 /** Details of an ORDER_… entry. Staff-only. What does not apply to the event is null. */
@@ -284,7 +294,7 @@ export interface StaffRequestDetail {
   approved_before_orders: boolean;
   /** The order that counts; null when none is recorded. */
   order: Order | null;
-  /** Kept records of orders that were never placed, newest first. Always empty so far. */
+  /** Kept records of orders that were never placed, newest first. */
   orders_recorded_in_error: Pick<Order, 'id' | 'placed_on'>[];
   history: StaffHistoryEntry[];
   allowed_actions: string[];

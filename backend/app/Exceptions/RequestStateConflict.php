@@ -164,14 +164,49 @@ class RequestStateConflict extends ApiException
         );
     }
 
-    /** The caller had not seen the newest record confirmed as an error. No order counts, so there is no order_status. */
-    public static function orderChanged(PurchaseRequest $request): self
+    /** No order that counts, whatever the request's status: none was recorded, or only ones confirmed as errors. */
+    public static function notOrdered(PurchaseRequest $request): self
+    {
+        return new self(
+            409,
+            'NOT_ORDERED',
+            'No order is recorded for this request.',
+            ['current_status' => $request->status->value],
+        );
+    }
+
+    public static function orderFinal(PurchaseRequest $request, PurchaseOrder $order): self
+    {
+        return new self(
+            409,
+            'ORDER_FINAL',
+            'This order is already closed or cancelled.',
+            ['current_status' => $request->status->value, 'order_status' => $order->status->value],
+        );
+    }
+
+    /** A correction can be asked for only while ISSUED, or again after a declined one. */
+    public static function orderUnsettled(PurchaseRequest $request, PurchaseOrder $order): self
+    {
+        return new self(
+            409,
+            'ORDER_UNSETTLED',
+            'A request about this order is not settled yet; review it before continuing.',
+            ['current_status' => $request->status->value, 'order_status' => $order->status->value],
+        );
+    }
+
+    /**
+     * The caller acted on an order, a correction request or a list of records confirmed as errors that is no longer
+     * the current one. $order is the one that counts, null when there is none.
+     */
+    public static function orderChanged(PurchaseRequest $request, ?PurchaseOrder $order = null): self
     {
         return new self(
             409,
             'ORDER_CHANGED',
             'The order records of this request have changed; review and retry.',
-            ['current_status' => $request->status->value],
+            ['current_status' => $request->status->value, ...($order === null ? [] : ['order_status' => $order->status->value])],
         );
     }
 

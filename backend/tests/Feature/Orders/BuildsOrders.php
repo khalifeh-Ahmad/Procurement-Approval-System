@@ -10,8 +10,8 @@ use Illuminate\Testing\TestResponse;
 use Tests\Feature\ApprovalLevels\BuildsApprovals;
 
 /**
- * What the order tests share. Requests are approved and orders recorded through the API. Order statuses that no
- * endpoint writes yet are set directly in the database.
+ * What the order tests share. Requests are approved and orders recorded through the API. Some order
+ * statuses are set directly in the database.
  */
 trait BuildsOrders
 {
@@ -32,6 +32,38 @@ trait BuildsOrders
     {
         return $this->actingAs($as ?? $this->procurement)
             ->postJson("/api/requests/{$request->id}/order", array_merge(['placed_on' => now()->utc()->toDateString(), 'previous_order_id' => null], $overrides));
+    }
+
+    /** POST …/order/correction ($action 'ask') or one of its answers ('withdraw', 'decline', 'confirm'). */
+    protected function correct(User $as, PurchaseRequest|int $request, string $action, array $body): TestResponse
+    {
+        $id = $request instanceof PurchaseRequest ? $request->id : $request;
+
+        return $this->actingAs($as)->postJson("/api/requests/$id/order/correction".($action === 'ask' ? '' : "/$action"), $body);
+    }
+
+    /** Procurement asks for the correction of this order, and gets it; returns the id of the entry that asks. */
+    protected function ask(PurchaseRequest $request, int $order, ?int $replaces = null): int
+    {
+        $this->correct($this->procurement, $request, 'ask', ['order_id' => $order, 'replaces_request_id' => $replaces, 'reason' => 'Secret reason'])->assertOk();
+
+        return DB::table('audit_entries')->where('purchase_request_id', $request->id)->max('id');
+    }
+
+    /** The answer to that request, which must succeed. */
+    protected function answer(User $as, PurchaseRequest $request, string $action, int $asked): TestResponse
+    {
+        return $this->correct($as, $request, $action, ['correction_request_id' => $asked] + ($action === 'confirm' ? [] : ['reason' => 'Secret reason']))->assertOk();
+    }
+
+    /** Recorded and confirmed as an error by Alpha; returns the order's id and that of the request to correct it. */
+    protected function wrongRecord(PurchaseRequest $request, ?int $previous = null): array
+    {
+        $order = $this->record($request, ['previous_order_id' => $previous])->assertCreated()->json('data.order.id');
+        $asked = $this->ask($request, $order);
+        $this->answer($this->alpha, $request, 'confirm', $asked);
+
+        return [$order, $asked];
     }
 
     /** An order of the selected quotation inserted directly, without lines or an audit entry; returns its id. */

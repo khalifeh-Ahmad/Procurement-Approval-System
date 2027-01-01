@@ -30,4 +30,10 @@ class ApiException extends RuntimeException
     {
         return new self(403, 'NOT_ASSIGNED_MANAGER', 'Only the Manager assigned to this request can decide it.');
     }
+
+    /** The same code for an order correction, also decided under the lock. Its own message: a level-1 Manager is assigned too. */
+    public static function notFinalApprover(): self
+    {
+        return new self(403, 'NOT_ASSIGNED_MANAGER', 'Only the Manager who gave the final approval can confirm or decline this.');
+    }
 }

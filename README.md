@@ -116,7 +116,7 @@ MySQL `CHECK` constraints and foreign keys back this up. For example, a request 
 last level, and a selected quotation must belong to the request.
 
 **The audit trail is written with the change it describes.** Creating, submitting, forwarding, deciding, changing a
-Manager and recording an order each add an entry in the same transaction, so neither exists without the other. Forwarding also stores a copy
+Manager, and recording or correcting an order each add an entry in the same transaction, so neither exists without the other. Forwarding also stores a copy
 of the selected offer. No endpoint edits entries, the model refuses updates and deletes, and unique keys allow only one final
 decision per request. Draft and quotation edits are not audited, and nothing stops a database administrator from changing rows.
 See [`AuditEntry.php`](backend/app/Models/AuditEntry.php).

@@ -100,9 +100,9 @@ class RecordOrderTest extends TestCase
                 'replaces_request_id' => null, 'reason' => null, 'note' => null, 'released_amount' => null,
             ],
         ]], $data['history']);
-        $this->assertSame(array_merge($detail, ['order' => $data['order'], 'history' => $data['history'], 'allowed_actions' => []]), $data);
+        $this->assertSame(array_merge($detail, ['order' => $data['order'], 'history' => $data['history'], 'allowed_actions' => ['request_order_correction']]), $data);
         $this->assertSame($data, $this->detail($this->procurement, $request));
-        $this->assertSame($data, $this->detail($this->alpha, $request), 'A Manager sees the same');
+        $this->assertSame(array_merge($data, ['allowed_actions' => []]), $this->detail($this->alpha, $request), 'A Manager sees the same');
         $this->actingAs($this->procurement);
         $this->assertSame($lists, $elsewhere(), 'Staff list and Overview');
 
@@ -238,6 +238,8 @@ class RecordOrderTest extends TestCase
         $order = $this->record($request)->assertCreated()->json('data.order.id');
         $counting = array_filter(OrderStatus::cases(), fn (OrderStatus $status) => $status !== OrderStatus::RecordedInError);
         $this->assertCount(7, $counting);
+        // Only the status is set directly below; the entries a correction writes are there.
+        $this->answer($this->alpha, $request, 'decline', $this->ask($request, $order));
 
         foreach ($counting as $status) {
             $this->setOrderStatus($order, $status->value);
@@ -247,7 +249,8 @@ class RecordOrderTest extends TestCase
                 $this->assertRefused($request, $body, 'ORDER_EXISTS', ['current_status' => 'APPROVED', 'order_status' => $status->value], $status->value);
             }
             $detail = $this->detail($this->procurement, $request);
-            $this->assertSame([$status->value, [], []], [$detail['order']['status'], $detail['orders_recorded_in_error'], $detail['allowed_actions']]);
+            $this->assertSame([$status->value, []], [$detail['order']['status'], $detail['orders_recorded_in_error']]);
+            $this->assertNotContains('issue_order', $detail['allowed_actions']);
         }
     }
 
@@ -276,7 +279,7 @@ class RecordOrderTest extends TestCase
         $this->assertNotContains($data['order']['id'], [$first, $second]);
         $this->assertSame([['id' => $second, 'placed_on' => '2026-12-10'], ['id' => $first, 'placed_on' => '2026-12-10']], $data['orders_recorded_in_error'], 'Newest first');
         $this->assertSame([$first, $second, $data['order']['id']], array_values(array_filter(array_map(fn (array $entry) => $entry['order']['order_id'] ?? null, $data['history']))));
-        $this->assertSame([], $data['allowed_actions']);
+        $this->assertSame(['request_order_correction'], $data['allowed_actions']);
     }
 
     public function test_an_approved_request_without_its_approval_entry_is_a_plain_500_and_stores_nothing(): void

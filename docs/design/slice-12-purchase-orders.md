@@ -1,6 +1,6 @@
 # Slice 12 design: purchase orders after final approval
 
-Status: **revision 4, all decisions approved on 2026-12-29. Slice 1 is built and tested on `feature/slice-12-purchase-orders`, not merged.** Based on main at `053b2a9`, contract v2.5.
+Status: **revision 4, all decisions approved on 2026-12-29. Slice 1 (v2.6) is on `feature/slice-12-purchase-orders`, slice 2 (v2.7) on `feature/slice-12-order-correction`; neither is merged.** Based on main at `053b2a9`, contract v2.5.
 `docs/api-contract.md` is the source of truth for whatever has shipped.
 
 **Changed in revision 4:**
