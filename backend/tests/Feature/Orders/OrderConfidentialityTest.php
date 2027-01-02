@@ -6,12 +6,14 @@ use App\Enums\AuditEvent;
 use App\Models\PurchaseRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Requests\EmployeeConfidentialityTest;
 use Tests\TestCase;
 
 /**
- * An Employee learns that an order was recorded as placed, by which role and when. Never the supplier, the amount,
- * the day it was placed, a correction or cancellation that is only asked for, or that a request is not tracked.
+ * An Employee learns that an order was recorded as placed, confirmed as an error or cancelled, by which role and when.
+ * Never the supplier, the amount, the day it was placed, a correction or cancellation that is only asked for, a reason,
+ * a released amount, or that a request is not tracked.
  */
 class OrderConfidentialityTest extends TestCase
 {
@@ -94,7 +96,13 @@ class OrderConfidentialityTest extends TestCase
         $this->assertSame($expected, $this->employeeView($request));
     }
 
-    public function test_the_employee_sees_no_request_about_an_order_until_a_correction_is_confirmed(): void
+    public static function confirmations(): array
+    {
+        return ['correction' => ['correction', 'ORDER_RECORDED_IN_ERROR'], 'cancellation' => ['cancellation', 'ORDER_CANCELLED']];
+    }
+
+    #[DataProvider('confirmations')]
+    public function test_the_employee_sees_no_request_about_an_order_until_it_is_confirmed(string $kind, string $event): void
     {
         $request = $this->approved();
         $order = $this->record($request, ['placed_on' => '2026-12-10'])->assertCreated()->json('data.order.id');
@@ -108,14 +116,14 @@ class OrderConfidentialityTest extends TestCase
 
         $unseen();
         $this->askDeclineAndReplace($request, $order, $unseen);
-        $asked = $this->ask('correction', $request, $order);
+        $asked = $this->ask($kind, $request, $order);
         $unseen();
         $this->travelTo('2027-01-20 10:20:30');
-        $this->answer($this->alpha, $request, 'correction/confirm', $asked);
+        $this->answer($this->alpha, $request, "$kind/confirm", $asked);
 
         $expected = $before[0];
         $expected['detail']['data']['history'][] = [
-            'event' => 'ORDER_RECORDED_IN_ERROR', 'from_status' => 'APPROVED', 'to_status' => 'APPROVED',
+            'event' => $event, 'from_status' => 'APPROVED', 'to_status' => 'APPROVED',
             'actor_role' => 'MANAGER', 'occurred_at' => '2027-01-20T10:20:30Z', 'note' => null,
         ];
         $this->assertSame($expected, $this->employeeView($request));
@@ -167,7 +175,7 @@ class OrderConfidentialityTest extends TestCase
         $this->assertSame($expected, $this->employeeView($request));
     }
 
-    public function test_finance_sees_nothing_about_orders(): void
+    public function test_finance_sees_nothing_about_orders_but_the_lower_approved_amount_after_a_cancellation(): void
     {
         $request = $this->approved();
         $finance = $this->finance();
@@ -183,6 +191,20 @@ class OrderConfidentialityTest extends TestCase
         $this->askDeclineAndReplace($request, $order, fn () => $this->assertSame($before, $budgets()));
         $this->answer($this->alpha, $request, 'correction/confirm', $this->ask('correction', $request, $order));
         $this->assertSame($before, $budgets());
+
+        $real = $this->recorded($request, $order);
+        $asked = $this->ask('cancellation', $request, $real);
+        $this->assertSame($before, $budgets());
+        $this->travel(1)->days();
+        $this->answer($this->alpha, $request, 'cancellation/confirm', $asked);
+
+        // The figures, and when they changed. No change is listed: those are Finance's own.
+        $after = $before;
+        $figures = ['approved_amount' => '0.00', 'available_amount' => $before[1]['data']['amount'], 'updated_at' => '2026-12-11T09:00:00Z'];
+        $after[0]['data'][0] = array_merge($after[0]['data'][0], $figures);
+        $after[1]['data'] = array_merge($after[1]['data'], $figures);
+        $this->assertSame('2950.00', $before[1]['data']['approved_amount']);
+        $this->assertSame($after, $budgets());
         foreach (['/api/requests', "/api/requests/{$request->id}"] as $path) {
             $this->assertApiError($this->actingAs($finance)->getJson($path), 403, 'FORBIDDEN_ROLE');
         }

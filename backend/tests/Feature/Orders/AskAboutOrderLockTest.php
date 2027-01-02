@@ -62,6 +62,7 @@ class AskAboutOrderLockTest extends TestCase
         // After a decline the other one succeeds too: a declined request can still be withdrawn or replaced.
         $both = fn (string $status, string ...$events) => [self::OK, self::OK, [$status], $events];
         $confirmedFirst = [self::OK, self::NOT_ORDERED, ['RECORDED_IN_ERROR'], ['ORDER_RECORDED_IN_ERROR']];
+        $cancelled = $wins('CANCELLED', 'ORDER_CANCELLED', 'ORDER_FINAL');
         $recorded = [[201, null, null], self::refused('ORDER_EXISTS', 'ISSUED'), ['RECORDED_IN_ERROR', 'ISSUED'], ['ORDER_ISSUED']];
 
         $pairs = [
@@ -71,6 +72,10 @@ class AskAboutOrderLockTest extends TestCase
             'confirm and replace by a cancellation' => ['correction', 'correction/confirm', 'cancellation', $confirmedFirst, $wins('CANCELLATION_REQUESTED', 'ORDER_CANCELLATION_REQUESTED')],
             'confirm and record the real order' => ['correction', 'correction/confirm', 'record', [self::OK, self::RECORD_CHANGED, ['RECORDED_IN_ERROR'], ['ORDER_RECORDED_IN_ERROR']],
                 [self::refused('ORDER_EXISTS', 'CORRECTION_REQUESTED'), self::OK, ['RECORDED_IN_ERROR'], ['ORDER_RECORDED_IN_ERROR']]],
+            'confirm a cancellation twice' => ['cancellation', 'cancellation/confirm', 'cancellation/confirm', $cancelled, $cancelled],
+            'confirm and decline a cancellation' => ['cancellation', 'cancellation/confirm', 'cancellation/decline', $cancelled, $wins('CANCELLATION_DECLINED', 'ORDER_CANCELLATION_DECLINED')],
+            'confirm and withdraw a cancellation' => ['cancellation', 'cancellation/confirm', 'cancellation/withdraw', $cancelled, $wins('ISSUED', 'ORDER_CANCELLATION_WITHDRAWN')],
+            'confirm a cancellation and replace it by a correction' => ['cancellation', 'cancellation/confirm', 'correction', $cancelled, $wins('CORRECTION_REQUESTED', 'ORDER_CORRECTION_REQUESTED')],
             'two people asking for different kinds' => ['issued', 'correction', 'cancellation as colleague',
                 $wins('CORRECTION_REQUESTED', 'ORDER_CORRECTION_REQUESTED'), $wins('CANCELLATION_REQUESTED', 'ORDER_CANCELLATION_REQUESTED')],
             'two recordings after the confirmation' => ['correction/confirm', 'record', 'record as colleague', $recorded, $recorded],
@@ -128,21 +133,25 @@ class AskAboutOrderLockTest extends TestCase
 
     /**
      * Runs $run, which returns both results, and adds what it left: the statuses of the orders and the events
-     * written. Nobody changes the request row, the budget, or another column of the order that was there.
+     * written. Nobody changes the request row or another column of the order that was there, and the budget loses the
+     * amount exactly once if the order was cancelled, otherwise nothing.
      */
     private function outcome(PurchaseRequest $request, callable $run): array
     {
         $entries = fn () => DB::table('audit_entries')->where('purchase_request_id', $request->id)->orderBy('id')->pluck('event')->all();
         $orders = fn () => DB::table('purchase_orders')->where('purchase_request_id', $request->id)->orderBy('id');
         $untouched = fn () => [
-            (array) DB::table('purchase_requests')->find($request->id), (array) DB::table('budgets')->find($request->budget_id),
+            (array) DB::table('purchase_requests')->find($request->id), (array) DB::table('budgets')->find($request->budget_id, ['amount', 'reserved_amount']),
             (array) $orders()->first(['id', 'quotation_id', 'supplier_id', 'supplier_name', 'currency', 'total_amount', 'placed_on']),
         ];
-        $before = [$entries(), $untouched()];
+        $approved = fn () => (float) DB::table('budgets')->where('id', $request->budget_id)->value('approved_amount');
+        $before = [$entries(), $untouched(), $approved()];
 
         [$first, $second] = $run();
 
         $this->assertSame($before[1], $untouched());
+        $this->assertSame($orders()->value('status') === 'CANCELLED' ? 2950.0 : 0.0, $before[2] - $approved());
+        $this->assertBudgetsMatchTheirRequests();
         $this->assertSame($before[0], array_slice($entries(), 0, count($before[0])));
         $this->assertSame(2 * $orders()->count(), DB::table('purchase_order_items')->whereIn('purchase_order_id', $orders()->pluck('id'))->count());
 
@@ -213,7 +222,8 @@ class AskAboutOrderLockTest extends TestCase
 
     /**
      * Two sessions that have both taken their locks, and only then both write their entry. If one
-     * locked the budget the two requests share, the second one would not get that far.
+     * locked the budget the two requests share, the second one would not get that far. Confirming a cancellation does
+     * lock it: BudgetCompetitionTest.
      */
     #[DataProvider('actions')]
     public function test_two_different_requests_are_asked_about_or_answered_at_the_same_time_without_a_deadlock(string $state, string $action, string $status): void

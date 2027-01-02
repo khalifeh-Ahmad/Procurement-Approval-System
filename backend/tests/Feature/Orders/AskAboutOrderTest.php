@@ -10,13 +10,15 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
 use Tests\TestCase;
 
 /**
  * POST /api/requests/{id}/order/correction (it was never placed) and …/order/cancellation (it was cancelled with the
  * supplier), and their answers. One set of rules for both kinds: what each action stores, what it blocks, in what order
- * the refusals come, who may, which old screens are refused, and that asking for one kind replaces the other.
+ * the refusals come, who may, which old screens are refused, and that asking for one kind replaces the other. What a
+ * confirmed cancellation releases is in ConfirmCancellationTest.
  */
 class AskAboutOrderTest extends TestCase
 {
@@ -24,7 +26,7 @@ class AskAboutOrderTest extends TestCase
 
     private const KINDS = ['correction', 'cancellation'];
 
-    private const ANSWERS = ['correction/withdraw', 'correction/decline', 'correction/confirm', 'cancellation/withdraw', 'cancellation/decline'];
+    private const ANSWERS = ['correction/withdraw', 'correction/decline', 'correction/confirm', 'cancellation/withdraw', 'cancellation/decline', 'cancellation/confirm'];
 
     private const PATHS = [...self::KINDS, ...self::ANSWERS];
 
@@ -43,20 +45,6 @@ class AskAboutOrderTest extends TestCase
 
         $this->travelTo('2026-12-10 09:00:00');
         $this->createPeople();
-    }
-
-    /** Approved by Alpha at level 1 and Beta at level 2: EUR 18400.55. */
-    private function approvedTwice(): PurchaseRequest
-    {
-        $request = $this->atLevel2();
-        $this->approve($this->beta, $request, 2)->assertOk();
-
-        return $request->refresh();
-    }
-
-    private function recorded(PurchaseRequest $request): int
-    {
-        return $this->record($request)->assertCreated()->json('data.order.id');
     }
 
     /** Each kind, with the other one. */
@@ -97,6 +85,7 @@ class AskAboutOrderTest extends TestCase
 
     // --- States and effects ---------------------------------------------------------------------
 
+    /** Every transition but the confirmed cancellation, the only one that also changes the budget. */
     public function test_every_transition_changes_only_the_order_status_and_writes_exactly_one_entry(): void
     {
         $colleague = User::factory()->procurement()->create(['name' => 'Procurement Q']);
@@ -210,7 +199,7 @@ class AskAboutOrderTest extends TestCase
                     'ISSUED' => [['request_order_cancellation', 'request_order_correction'], []],
                     'CORRECTION_REQUESTED' => [['withdraw_order_correction', 'request_order_cancellation'], ['confirm_order_correction', 'decline_order_correction']],
                     'CORRECTION_DECLINED' => [['withdraw_order_correction', 'request_order_correction', 'request_order_cancellation'], []],
-                    'CANCELLATION_REQUESTED' => [['withdraw_order_cancellation', 'request_order_correction'], ['decline_order_cancellation']],
+                    'CANCELLATION_REQUESTED' => [['withdraw_order_cancellation', 'request_order_correction'], ['confirm_order_cancellation', 'decline_order_cancellation']],
                     'CANCELLATION_DECLINED' => [['withdraw_order_cancellation', 'request_order_cancellation', 'request_order_correction'], []],
                     'RECORDED_IN_ERROR' => [['issue_order'], []],
                 };
@@ -314,8 +303,9 @@ class AskAboutOrderTest extends TestCase
         $never = $this->approved(); // no order: a valid body is a 409
         $idValues = ['missing', null, '', 0, -1, 'none', '1.5', 1.5, [1]];
         $reasonValues = ['missing', null, '', " \n\t ", 5, ['x'], str_repeat('ü', 2001)];
-        $fields = ['correction/confirm' => ['correction_request_id' => $idValues]];
+        $fields = [];
         foreach (self::KINDS as $kind) {
+            $fields["$kind/confirm"] = ["{$kind}_request_id" => $idValues];
             $fields[$kind] = ['order_id' => $idValues, 'replaces_request_id' => ['missing', 0, -1, 'none', '1.5', 1.5, [1]], 'reason' => $reasonValues];
             $fields["$kind/withdraw"] = $fields["$kind/decline"] = ["{$kind}_request_id" => $idValues, 'reason' => $reasonValues];
         }
@@ -392,7 +382,8 @@ class AskAboutOrderTest extends TestCase
 
     public function test_a_closed_or_cancelled_order_is_final(): void
     {
-        // With no request about it, a pending one and a declined one of each kind, as the order ended.
+        // What the order had when it was closed: no request about it, a pending or a declined one of each kind. Cancelling it
+        // always needs a pending cancellation, which takes the place of what was there.
         foreach ([null, 'correction', 'correction/decline', 'cancellation', 'cancellation/decline'] as $ended) {
             $request = $this->approved();
             $order = $this->recorded($request);
@@ -402,7 +393,14 @@ class AskAboutOrderTest extends TestCase
             }
 
             foreach (['CLOSED', 'CANCELLED'] as $status) {
-                $this->setOrderStatus($order, $status);
+                if ($status === 'CLOSED') {
+                    $open = DB::table('purchase_orders')->where('id', $order)->value('status');
+                    $this->setOrderStatus($order, 'CLOSED'); // no endpoint closes yet
+                } else {
+                    $this->setOrderStatus($order, $open);
+                    $asked = $ended === 'cancellation' ? $asked : $this->ask('cancellation', $request, $order, $asked);
+                    $this->answer($this->alpha, $request, 'cancellation/confirm', $asked);
+                }
 
                 foreach (self::PATHS as $path) {
                     // Asking may name no request, an answer must: null would be a 422.
@@ -417,18 +415,6 @@ class AskAboutOrderTest extends TestCase
                 }
             }
         }
-    }
-
-    public function test_a_cancellation_cannot_be_confirmed_before_slice_4(): void
-    {
-        $request = $this->approved();
-        $asked = $this->ask('cancellation', $request, $this->recorded($request));
-        $before = $this->everything();
-
-        foreach ([$this->alpha, $this->procurement] as $user) {
-            $this->assertApiError($this->about($user, $request, 'cancellation/confirm', ['cancellation_request_id' => $asked]), 404, 'NOT_FOUND');
-        }
-        $this->assertSame($before, $this->everything(), 'Nothing stored');
     }
 
     // --- Stale screens, and one kind replacing the other --------------------------------------------
@@ -476,7 +462,7 @@ class AskAboutOrderTest extends TestCase
         $refused($pendingStatus, $old);
         $refused($pendingStatus, ['the other kind' => $pending], $answersOf($other));
 
-        $this->answer($this->alpha, $request, $kind === 'correction' ? 'correction/confirm' : 'cancellation/decline', $pending);
+        $this->answer($this->alpha, $request, "$kind/confirm", $pending);
     }
 
     #[DataProvider('kinds')]
@@ -603,11 +589,11 @@ class AskAboutOrderTest extends TestCase
         }
     }
 
-    /** Runs the decline, and for a correction the confirmation, as each of these Managers, who must be refused. */
+    /** Runs the decline and the confirmation as each of these Managers, who must be refused. */
     private function assertNotTheApprover(PurchaseRequest $request, string $kind, int $asked, User ...$managers): void
     {
         foreach ($managers as $manager) {
-            foreach ($kind === 'correction' ? ['correction/decline', 'correction/confirm'] : ['cancellation/decline'] as $path) {
+            foreach (["$kind/decline", "$kind/confirm"] as $path) {
                 $before = $this->everything();
                 $response = $this->assertApiError($this->about($manager, $request, $path, $this->bodyFor($path, 0, $asked)), 403, 'NOT_ASSIGNED_MANAGER');
 
@@ -648,12 +634,17 @@ class AskAboutOrderTest extends TestCase
             $confirmed = $this->ask('correction', $request, $order, $asked);
             $this->assertNotTheApprover($request, 'correction', $confirmed, ...$others);
             $this->answer($approver, $request, 'correction/confirm', $confirmed);
+
+            $real = $this->recorded($request, $order);
+            $this->answer($approver, $request, 'cancellation/confirm', $this->ask('cancellation', $request, $real));
         }
     }
 
     // --- Atomicity ------------------------------------------------------------------------------
 
-    public function test_a_failing_write_leaves_neither_a_status_nor_an_entry(): void
+    #[TestWith(['correction'])]
+    #[TestWith(['cancellation'])]
+    public function test_a_failing_write_leaves_neither_a_status_nor_an_entry_nor_a_release(string $last): void
     {
         $request = $this->approved();
         $order = $this->recorded($request);
@@ -670,14 +661,15 @@ class AskAboutOrderTest extends TestCase
         $asked = null;
         $paths = [
             'correction', 'correction/withdraw', 'cancellation', 'cancellation/withdraw', 'cancellation', 'correction', 'cancellation', 'cancellation/decline',
-            'correction', 'correction/decline', 'correction', 'correction/confirm',
+            'correction', 'correction/decline', $last, "$last/confirm",
         ];
         foreach ($paths as $path) {
             $body = $this->bodyFor($path, $order, $asked);
             $before = $this->everything();
 
-            // Whichever of the two is written second, the first one must not stay.
-            foreach (['insert into `audit_entries`', 'update `purchase_orders`'] as $failing) {
+            // Whichever is written last, the ones before it must not stay.
+            $writes = ['insert into `audit_entries`', 'update `purchase_orders`', ...($path === 'cancellation/confirm' ? ['update `budgets`'] : [])];
+            foreach ($writes as $failing) {
                 $reached = 0;
                 $this->about($this->actor($path), $request, $path, $body)->assertStatus(500);
                 $this->assertSame([1, $before], [$reached, $this->everything()], "$path, $failing");

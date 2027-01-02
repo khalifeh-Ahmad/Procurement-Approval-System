@@ -12,8 +12,9 @@ import {
 } from './support/api';
 import { logIn, logOut, openAs, recordPosts, unique } from './support/ui';
 
-// Two requests compete for one budget. The test database survives between runs and approved amounts are never
-// released, so what is reserved and approved at the start is read, never assumed; only what is available is set.
+// Two requests compete for one budget. The test database survives between runs and nothing here releases an approved
+// amount (only a cancelled order does), so what is reserved and approved at the start is read, never assumed; only what
+// is available is set.
 
 const badge = (page: Page) => page.locator('.badge').first();
 const panel = (page: Page) => page.getByRole('region', { name: 'Budget', exact: true });

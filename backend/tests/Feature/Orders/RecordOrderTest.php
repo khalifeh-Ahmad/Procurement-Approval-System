@@ -240,14 +240,17 @@ class RecordOrderTest extends TestCase
         $asked = null;
         // How the order gets into each status, one after the other: through the API, or null where no endpoint writes it (and for ISSUED).
         $reach = [
-            'ISSUED' => null,
+            'CLOSED' => null, 'ISSUED' => null,
             'CORRECTION_REQUESTED' => 'correction', 'CORRECTION_DECLINED' => 'correction/decline',
             'CANCELLATION_REQUESTED' => 'cancellation', 'CANCELLATION_DECLINED' => 'cancellation/decline',
-            'CLOSED' => null, 'CANCELLED' => null,
+            'CANCELLED' => 'cancellation/confirm',
         ];
         $this->assertEqualsCanonicalizing(array_column($counting, 'value'), array_keys($reach));
 
         foreach ($reach as $status => $path) {
+            if ($status === 'CANCELLED') {
+                $asked = $this->ask('cancellation', $request, $order, $asked); // it was declined before
+            }
             if ($path === null) {
                 $this->setOrderStatus($order, $status);
             } elseif (str_contains($path, '/')) {

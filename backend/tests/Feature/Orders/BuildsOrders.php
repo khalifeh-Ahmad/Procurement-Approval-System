@@ -10,8 +10,8 @@ use Illuminate\Testing\TestResponse;
 use Tests\Feature\ApprovalLevels\BuildsApprovals;
 
 /**
- * What the order tests share. Requests are approved, orders recorded, corrected and their cancellation
- * asked for through the API. CLOSED and CANCELLED, which no action gives yet, are set directly in the database.
+ * What the order tests share. Requests are approved, orders recorded, corrected and cancelled through the API.
+ * CLOSED, which no action gives yet, is set directly in the database.
  */
 trait BuildsOrders
 {
@@ -28,15 +28,30 @@ trait BuildsOrders
         return $request->refresh();
     }
 
+    /** Approved by Alpha at level 1 and Beta at level 2: EUR 18400.55. */
+    protected function approvedTwice(): PurchaseRequest
+    {
+        $request = $this->atLevel2();
+        $this->approve($this->beta, $request, 2)->assertOk();
+
+        return $request->refresh();
+    }
+
     protected function record(PurchaseRequest $request, array $overrides = [], ?User $as = null): TestResponse
     {
         return $this->actingAs($as ?? $this->procurement)
             ->postJson("/api/requests/{$request->id}/order", array_merge(['placed_on' => now()->utc()->toDateString(), 'previous_order_id' => null], $overrides));
     }
 
+    /** Records the order, which must succeed; returns its id. */
+    protected function recorded(PurchaseRequest $request, ?int $previous = null): int
+    {
+        return $this->record($request, ['previous_order_id' => $previous])->assertCreated()->json('data.order.id');
+    }
+
     /**
      * POST …/order/$path. Asking is 'correction' or 'cancellation', the kind itself; the answers are
-     * 'correction/withdraw', 'correction/decline' and 'correction/confirm', and the first two for a cancellation.
+     * 'correction/withdraw', 'correction/decline' and 'correction/confirm', and the same for a cancellation.
      */
     protected function about(User $as, PurchaseRequest|int $request, string $path, array $body): TestResponse
     {

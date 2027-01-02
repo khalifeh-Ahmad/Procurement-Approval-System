@@ -102,11 +102,15 @@ abstract class TestCase extends BaseTestCase
             ?? Budget::factory()->create(['department_id' => $request->department_id, 'budget_year' => $year, 'currency' => $request->currency, 'amount' => $amount])->refresh();
     }
 
-    /** The totals of every budget are the selected quotations of the requests that use it: pending ones reserved, approved ones approved. */
+    /**
+     * The totals of every budget are the selected quotations of the requests that use it: pending ones reserved, approved
+     * ones approved, except those whose order is CANCELLED. An order in any other status takes nothing out.
+     */
     protected function assertBudgetsMatchTheirRequests(): void
     {
-        $sum = fn (string $status) => "coalesce((select sum(q.total_amount) from purchase_requests r join quotations q on q.id = r.selected_quotation_id where r.budget_id = budgets.id and r.status = '$status'), 0.00)";
-        $budgets = DB::table('budgets')->selectRaw("id, reserved_amount, approved_amount, {$sum('PENDING_APPROVAL')} as pending, {$sum('APPROVED')} as approved")->get();
+        $notCancelled = "not exists (select 1 from purchase_orders o where o.purchase_request_id = r.id and o.status = 'CANCELLED')";
+        $sum = fn (string $status, string $and = '1 = 1') => "coalesce((select sum(q.total_amount) from purchase_requests r join quotations q on q.id = r.selected_quotation_id where r.budget_id = budgets.id and r.status = '$status' and $and), 0.00)";
+        $budgets = DB::table('budgets')->selectRaw("id, reserved_amount, approved_amount, {$sum('PENDING_APPROVAL')} as pending, {$sum('APPROVED', $notCancelled)} as approved")->get();
 
         $this->assertNotEmpty($budgets);
         foreach ($budgets as $budget) {

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api/client';
 import { api } from '@/lib/api/endpoints';
-import type { StaffRequestDetail } from '@/lib/api/types';
+import type { Order, StaffRequestDetail } from '@/lib/api/types';
 import { decided, pendingRequest, requestBudget, secondManager, staffRequest, twoLevelRequest } from '@/test/fixtures';
 import { navigationMock, resetNavigation } from '@/test/navigation';
 import { ManagerRequestDetail } from './ManagerRequestDetail';
@@ -24,6 +24,21 @@ async function renderPending(request = pendingRequest()) {
   render(<ManagerRequestDetail id={42} />);
   await screen.findByRole('heading', { name: 'Laptops for new hires' });
 }
+
+/** Approved, with its order in this status. The API also names the request about it while there is one; the panel does not read that. */
+const ordered = (status: Order['status']): StaffRequestDetail => ({
+  ...decided(pendingRequest(), 'APPROVED', null),
+  order: {
+    id: 5,
+    status,
+    placed_on: '2026-10-05',
+    supplier_name: 'Supplier B',
+    total_amount: '2950.00',
+    currency: 'EUR',
+    items: [],
+    unsettled_request: null,
+  },
+});
 
 describe('ManagerRequestDetail', () => {
   beforeEach(() => {
@@ -438,6 +453,18 @@ describe('ManagerRequestDetail', () => {
         'approved',
         decided(pendingRequest(), 'APPROVED', null),
         'EUR 2,950.00 is approved for this request and already taken off the available amount.',
+      ],
+      ...(['ISSUED', 'CANCELLATION_REQUESTED', 'CANCELLATION_DECLINED', 'CORRECTION_REQUESTED', 'CORRECTION_DECLINED', 'CLOSED'] as const).map(
+        (status): [string, StaffRequestDetail, string] => [
+          `an order that is ${status}`,
+          ordered(status),
+          'EUR 2,950.00 is approved for this request and already taken off the available amount.',
+        ],
+      ),
+      [
+        'a cancelled order',
+        ordered('CANCELLED'),
+        'EUR 2,950.00 was released when the cancellation of its order was confirmed. The figures no longer include it.',
       ],
       [
         'rejected',

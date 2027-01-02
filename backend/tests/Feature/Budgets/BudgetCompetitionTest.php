@@ -11,8 +11,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Process\Process;
-use Tests\Feature\ApprovalLevels\BuildsApprovals;
 use Tests\Feature\ApprovalLevels\SeparateSessions;
+use Tests\Feature\Orders\BuildsOrders;
 use Tests\TestCase;
 
 /**
@@ -27,7 +27,7 @@ use Tests\TestCase;
  */
 class BudgetCompetitionTest extends TestCase
 {
-    use BuildsApprovals, DatabaseTruncation, SeparateSessions;
+    use BuildsOrders, DatabaseTruncation, SeparateSessions;
 
     private const ROUNDS = 4;
 
@@ -98,6 +98,27 @@ class BudgetCompetitionTest extends TestCase
     private function rejecting(User $as, PurchaseRequest $request, int $level): Process
     {
         return $this->process($as, $request, 'reject', ['reason' => 'From the other session', 'expected_approval_level' => $level]);
+    }
+
+    /** EUR $amount, approved by Alpha and ordered; its cancellation waits for Alpha. Returns the request and the id of that entry. */
+    private function cancelling(string $amount): array
+    {
+        $request = $this->oneLevel($amount);
+        $this->approve($this->alpha, $request, 1)->assertOk();
+
+        return [$request, $this->ask('cancellation', $request, $this->recorded($request))];
+    }
+
+    /** @param  array{PurchaseRequest, int}  $cancelling */
+    private function confirming(array $cancelling): Process
+    {
+        return $this->process($this->alpha, $cancelling[0], 'order/cancellation/confirm', ['cancellation_request_id' => $cancelling[1]]);
+    }
+
+    /** @param  array{PurchaseRequest, int}  $cancelling */
+    private function confirm(array $cancelling): TestResponse
+    {
+        return $this->about($this->alpha, $cancelling[0], 'cancellation/confirm', ['cancellation_request_id' => $cancelling[1]]);
     }
 
     private const CUT = ['amount' => '40000.00', 'expected_amount' => '50000.00', 'reason' => 'Cut'];
@@ -386,6 +407,117 @@ class BudgetCompetitionTest extends TestCase
                 $this->assertOkResults($forward);
                 $this->assertBudgetIs('50000.00', 0);
                 $this->assertFigures('45900.00', '0.00', '4100.00');
+            }
+        });
+    }
+
+    // --- A confirmed cancellation releases an approved amount ------------------------------------------
+
+    public function test_a_forward_overtaken_by_a_confirmed_cancellation_can_use_what_it_released(): void
+    {
+        $cancelling = $this->cancelling('8400.00');
+        $this->assertFigures('37500.00', '8400.00', '4100.00');
+        $request = $this->quoted('9800.00');
+
+        [$response, $other] = $this->overtaken($this->confirming($cancelling), fn () => $this->forward($request, null));
+
+        $this->assertOkResults($other);
+        $response->assertOk();
+        $this->assertFigures('47300.00', '0.00', '2700.00');
+    }
+
+    public function test_a_confirmed_cancellation_overtaken_by_a_forward_comes_too_late_for_it_but_keeps_what_another_one_reserved(): void
+    {
+        $cancelling = $this->cancelling('8400.00');
+        $request = $this->quoted('9800.00');
+        [$response, $other] = $this->overtaken($this->forwarding($request), fn () => $this->confirm($cancelling));
+
+        $this->assertResult(422, 'BUDGET_EXCEEDED', $this->exceeded('9800.00', '4100.00'), $other);
+        $response->assertOk();
+        $this->assertFigures('37500.00', '0.00', '12500.00');
+        $this->forward($request, null)->assertOk();
+
+        $this->newBudget('Research');
+        $cancelling = $this->cancelling('8400.00');
+        [$response, $other] = $this->overtaken($this->forwarding($this->quoted('4100.00')), fn () => $this->confirm($cancelling));
+
+        $this->assertOkResults($other);
+        $response->assertOk();
+        $this->assertFigures('41600.00', '0.00', '8400.00');
+    }
+
+    public function test_in_parallel_a_forward_gets_what_a_cancellation_releases_or_is_refused(): void
+    {
+        $this->rounds(function (callable $inParallel, string $department) {
+            $cancelling = $this->cancelling('8400.00');
+            $request = $this->quoted('9800.00');
+
+            [$confirmation, $forward] = $inParallel($this->confirming($cancelling), $this->forwarding($request));
+
+            $this->assertOkResults($confirmation);
+            if ($forward['status'] === 200) {
+                $this->assertFigures('47300.00', '0.00', '2700.00');
+            } else {
+                $this->assertResult(422, 'BUDGET_EXCEEDED', $this->exceeded('9800.00', '4100.00', $department), $forward);
+                $this->assertStatusOf('SUBMITTED', $request);
+                $this->assertFigures('37500.00', '0.00', '12500.00');
+            }
+        });
+    }
+
+    public function test_a_confirmed_cancellation_overtaken_by_another_releases_its_own_amount_too(): void
+    {
+        [$a, $b] = [$this->cancelling('8400.00'), $this->cancelling('4100.00')];
+        $this->assertFigures('37500.00', '12500.00', '0.00');
+
+        [$response, $other] = $this->overtaken($this->confirming($a), fn () => $this->confirm($b));
+
+        $this->assertOkResults($other);
+        $response->assertOk();
+        $this->assertFigures('37500.00', '0.00', '12500.00');
+    }
+
+    public function test_in_parallel_two_confirmed_cancellations_both_release_their_amount(): void
+    {
+        $this->rounds(function (callable $inParallel) {
+            $this->assertOkResults(...$inParallel($this->confirming($this->cancelling('8400.00')), $this->confirming($this->cancelling('4100.00'))));
+            $this->assertFigures('37500.00', '0.00', '12500.00');
+        });
+    }
+
+    public function test_a_cut_and_a_confirmed_cancellation_take_turns(): void
+    {
+        // The cancellation first: what it released may be cut. Not overtaken(), as in the test of a cut and a forward.
+        $confirmation = $this->confirming($this->cancelling('8400.00'));
+        $this->justBeforeTheLock(fn () => $confirmation->run(), 'budgets');
+        $this->cut()->assertOk();
+        $this->assertOkResults($this->resultOf($confirmation));
+        $this->assertBudgetIs('40000.00', 1);
+        $this->assertFigures('37500.00', '0.00', '2500.00');
+
+        // The cut first: it is refused, because the amount is still held.
+        $this->newBudget('Research');
+        $cancelling = $this->cancelling('8400.00');
+        [$response, $other] = $this->overtaken($this->cutting(), fn () => $this->confirm($cancelling));
+        $this->assertResult(422, 'VALIDATION_FAILED', self::TOO_LOW, $other);
+        $response->assertOk();
+        $this->assertBudgetIs('50000.00', 0);
+        $this->assertFigures('37500.00', '0.00', '12500.00');
+    }
+
+    public function test_in_parallel_a_cut_succeeds_only_after_the_confirmed_cancellation(): void
+    {
+        $this->rounds(function (callable $inParallel) {
+            [$cut, $confirmation] = $inParallel($this->cutting(), $this->confirming($this->cancelling('8400.00')));
+
+            $this->assertOkResults($confirmation);
+            if ($cut['status'] === 200) {
+                $this->assertBudgetIs('40000.00', 1);
+                $this->assertFigures('37500.00', '0.00', '2500.00');
+            } else {
+                $this->assertResult(422, 'VALIDATION_FAILED', self::TOO_LOW, $cut);
+                $this->assertBudgetIs('50000.00', 0);
+                $this->assertFigures('37500.00', '0.00', '12500.00');
             }
         });
     }
