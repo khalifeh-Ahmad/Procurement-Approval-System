@@ -217,6 +217,9 @@ Notifications, more than two approval levels, a screen for changing the threshol
 department administration, actual spending (invoices, payments), releasing an approved amount, moving money between
 budgets, cancelling a request or sending it back, and deployment configuration.
 
+Orders are only in the API so far. Procurement can record an order it has placed, and a record of an order that was
+never placed can be corrected. There are no screens for this yet, and an order cannot be cancelled or closed.
+
 ## Documentation
 
 | Document | Covers |
