@@ -182,8 +182,7 @@ class StaffRequestDetail extends JsonResource
         if ($role === Role::Manager && $this->currentApproverId() === $user->id) {
             return match ($this->order?->status) {
                 OrderStatus::CorrectionRequested => ['confirm_order_correction', 'decline_order_correction'],
-                // No endpoint confirms a cancellation yet.
-                OrderStatus::CancellationRequested => ['decline_order_cancellation'],
+                OrderStatus::CancellationRequested => ['confirm_order_cancellation', 'decline_order_cancellation'],
                 default => [],
             };
         }

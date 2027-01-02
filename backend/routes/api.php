@@ -69,7 +69,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/requests/{purchaseRequest}/order/correction', [OrderCorrectionController::class, 'store']);
         Route::post('/requests/{purchaseRequest}/order/correction/withdraw', [OrderCorrectionController::class, 'withdraw']);
 
-        // It was cancelled with the supplier: Procurement asks, a Manager declines (below). Nothing confirms it yet.
+        // It was cancelled with the supplier: Procurement asks, a Manager confirms or declines (below).
         Route::post('/requests/{purchaseRequest}/order/cancellation', [OrderCancellationController::class, 'store']);
         Route::post('/requests/{purchaseRequest}/order/cancellation/withdraw', [OrderCancellationController::class, 'withdraw']);
     });
@@ -84,6 +84,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/requests/{purchaseRequest}/order/correction/decline', [OrderCorrectionController::class, 'decline']);
         Route::post('/requests/{purchaseRequest}/order/correction/confirm', [OrderCorrectionController::class, 'confirm']);
         Route::post('/requests/{purchaseRequest}/order/cancellation/decline', [OrderCancellationController::class, 'decline']);
+        Route::post('/requests/{purchaseRequest}/order/cancellation/confirm', [OrderCancellationController::class, 'confirm']);
     });
 
     // Only Finance maintains budgets, and it has no request endpoint. Nothing deletes a budget.

@@ -34,11 +34,14 @@ export function BudgetPanel({ request }: { request: StaffRequestDetail }) {
 }
 
 /** What forwarding will do, or did, to the budget. The amount is the copy taken at forwarding. */
-function describeEffect({ status, history, approval, allowed_actions }: StaffRequestDetail): string {
+function describeEffect({ status, order, history, approval, allowed_actions }: StaffRequestDetail): string {
   const forwarded = history.find((entry) => entry.event === 'FORWARDED')?.forwarding_snapshot;
   if (!forwarded) return 'Forwarding reserves the whole amount of the selected quotation in this budget.';
 
   const amount = money(forwarded.currency, forwarded.total_amount);
+  if (status === 'APPROVED' && order?.status === 'CANCELLED') {
+    return `${amount} was released when the cancellation of its order was confirmed. The figures no longer include it.`;
+  }
   if (status === 'APPROVED') return `${amount} is approved for this request and already taken off the available amount.`;
   if (status === 'REJECTED') {
     return `${amount} was released when this request was rejected. The figures no longer include it.`;

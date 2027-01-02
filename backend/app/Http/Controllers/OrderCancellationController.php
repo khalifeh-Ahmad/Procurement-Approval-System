@@ -7,13 +7,14 @@ use App\Actions\AskAboutOrder;
 use App\Enums\AuditEvent;
 use App\Http\Requests\AnswerOrderCancellationRequest;
 use App\Http\Requests\AskAboutOrderRequest;
+use App\Http\Requests\ConfirmOrderCancellationRequest;
 use App\Http\Resources\Staff\StaffRequestDetail;
 use App\Models\PurchaseRequest;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
  * An order that was cancelled with the supplier: Procurement asks or withdraws, the Manager who gave the final approval
- * declines. Confirming, which releases the amount, does not exist yet. Checked before and in the actions as in
+ * declines or confirms. Confirming releases the amount in the budget. Checked before and in the actions as in
  * OrderCorrectionController.
  */
 class OrderCancellationController extends Controller
@@ -36,6 +37,13 @@ class OrderCancellationController extends Controller
     {
         return StaffRequestDetail::for(
             $action->handle($purchaseRequest, $request->user(), AuditEvent::OrderCancellationDeclined, (int) $request->validated('cancellation_request_id'), $request->validated('reason'))
+        );
+    }
+
+    public function confirm(ConfirmOrderCancellationRequest $request, PurchaseRequest $purchaseRequest, AnswerAboutOrder $action): JsonResource
+    {
+        return StaffRequestDetail::for(
+            $action->handle($purchaseRequest, $request->user(), AuditEvent::OrderCancelled, (int) $request->validated('cancellation_request_id'))
         );
     }
 }

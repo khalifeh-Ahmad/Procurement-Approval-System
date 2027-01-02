@@ -5,7 +5,7 @@ namespace App\Enums;
 /**
  * What is recorded about an order. RECORDED_IN_ERROR is a kept record of an order that was never placed; every
  * other status counts as the request's order (purchase_orders.current_for_request_id). No endpoint
- * writes CLOSED or CANCELLED yet.
+ * writes CLOSED yet.
  */
 enum OrderStatus: string
 {

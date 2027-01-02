@@ -10,17 +10,19 @@ use App\Exceptions\RequestStateConflict;
 use App\Models\AuditEntry;
 use App\Models\PurchaseRequest;
 use App\Models\User;
+use App\Support\BudgetReservation;
 use Illuminate\Support\Facades\DB;
 
 /**
  * Answers a correction or cancellation request (AskAboutOrder). Procurement withdraws it, also after a decline; the
- * Manager who gave the final approval declines it, or confirms a correction. No cancellation can be confirmed yet.
- * One transaction:
+ * Manager who gave the final approval declines or confirms it. One transaction:
  *   lock the request -> an order that counts (409) -> not closed or cancelled (409)
  *   -> the request the caller saw, of this kind, for a Manager still pending (409) -> the final approver (403)
- *   -> store the order's status -> audit entry -> commit.
+ *   -> store the order's status -> a confirmed cancellation: lock the budget and release the approved amount
+ *   -> audit entry -> commit.
  * Nothing else changes, also when a correction is confirmed: the record and its lines are kept, and the budget keeps
- * the amount, because the approval still holds and the real order can now be recorded.
+ * the amount, because the approval still holds and the real order can now be recorded. After a confirmed cancellation
+ * the order still counts, so no other one can be recorded: buying needs a new request.
  */
 class AnswerAboutOrder
 {
@@ -37,6 +39,7 @@ class AnswerAboutOrder
             AuditEvent::OrderRecordedInError => [OrderStatus::RecordedInError, AuditEvent::OrderCorrectionRequested, 'correction_request_id'],
             AuditEvent::OrderCancellationWithdrawn => [OrderStatus::Issued, AuditEvent::OrderCancellationRequested, 'cancellation_request_id'],
             AuditEvent::OrderCancellationDeclined => [OrderStatus::CancellationDeclined, AuditEvent::OrderCancellationRequested, 'cancellation_request_id'],
+            AuditEvent::OrderCancelled => [OrderStatus::Cancelled, AuditEvent::OrderCancellationRequested, 'cancellation_request_id'],
         };
 
         return DB::transaction(function () use ($request, $actor, $event, $requestId, $reason, $status, $asked, $key) {
@@ -69,11 +72,17 @@ class AnswerAboutOrder
             $order->status = $status;
             $order->save();
 
+            // Both null when the request has no budget.
+            $released = $event === AuditEvent::OrderCancelled
+                ? ['released_amount' => BudgetReservation::releaseApproved($locked), 'budget_id' => $locked->budget_id]
+                : [];
+
             AuditEntry::record($locked, $event, RequestStatus::Approved, RequestStatus::Approved, $actor, restrictedDetails: [
                 'order_id' => $order->id,
                 $key => $current->id,
                 // A confirmation has none.
                 ...($reason === null ? [] : ['reason' => $reason]),
+                ...$released,
             ]);
 
             return $locked;

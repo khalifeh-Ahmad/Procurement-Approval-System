@@ -57,6 +57,25 @@ class BudgetReservation
         self::settle($request, approved: true);
     }
 
+    /**
+     * A confirmed cancellation of the order: the whole approved amount is available again. Returns that amount, or null
+     * without a budget. reserved_amount stays as it is: what is reserved there belongs to other requests.
+     */
+    public static function releaseApproved(PurchaseRequest $request): ?string
+    {
+        if ($request->budget_id === null) {
+            return null;
+        }
+
+        $amount = $request->selectedQuotation()->firstOrFail()->total_amount;
+        $budget = Budget::query()->whereKey($request->budget_id)->lockForUpdate()->firstOrFail();
+
+        $budget->approved_amount = Money::fromCents(Money::cents($budget->approved_amount) - Money::cents($amount));
+        $budget->save();
+
+        return $amount;
+    }
+
     private static function settle(PurchaseRequest $request, bool $approved): void
     {
         // Forwarded before budgets were used: nothing was reserved.

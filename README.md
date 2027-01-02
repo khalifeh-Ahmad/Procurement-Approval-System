@@ -214,8 +214,8 @@ Do not run `php artisan test` and `npm run test:e2e` at the same time: they shar
 ## Not included
 
 Notifications, more than two approval levels, a screen for changing the threshold, user registration, user and
-department administration, actual spending (invoices, payments), releasing an approved amount, moving money between
-budgets, cancelling a request or sending it back, and deployment configuration.
+department administration, actual spending (invoices, payments), releasing an approved amount that was never ordered,
+moving money between budgets, cancelling a request or sending it back, and deployment configuration.
 
 ## Documentation
 

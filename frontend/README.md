@@ -146,7 +146,8 @@ suite rebuilds it.
   longer current (409 `QUOTATIONS_CHANGED`), or any other 409 or a 404 hits a quotation change or forward,
   the screen says so, loads the latest request behind the notice, and clears the chosen quotation. It never
   retries by itself with the newer revision: the user reviews the quotations and forwards again.
-- **Budget panel.** Procurement and Managers see the request's budget and what forwarding, approving or rejecting does to it.
+- **Budget panel.** Procurement and Managers see the request's budget and what forwarding, approving, rejecting or a
+  confirmed cancellation of its order does to it.
   The API says which quotations fit (`fits_budget_if_selected`); the browser never compares amounts. One that does not fit is
   marked "Over available budget" but can still be chosen, because the figures on screen may be old. When the API refuses
   (422 `BUDGET_EXCEEDED` or `NO_BUDGET`), the form keeps everything entered and the figures and marks are loaded again.

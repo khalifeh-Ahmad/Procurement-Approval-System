@@ -13,10 +13,10 @@ use RuntimeException;
 
 /**
  * Budgets for the browser journeys only: the dev Employee's department has at least AVAILABLE in EUR, this UTC
- * year and the next (a run may cross New Year). That database survives between runs and approved amounts are
- * never released, so a budget with less left is raised. Run by `artisan e2e:serve` (routes/console.php) after
- * the dev accounts, never by DatabaseSeeder. Refuses any environment but testing and any database but the
- * isolated test one. Idempotent.
+ * year and the next (a run may cross New Year). That database survives between runs and an approved amount is
+ * released only with a cancelled order, so a budget with less left is raised. Run by `artisan e2e:serve`
+ * (routes/console.php) after the dev accounts, never by DatabaseSeeder. Refuses any environment but testing and
+ * any database but the isolated test one. Idempotent.
  */
 class E2eBudgetSeeder extends Seeder
 {
