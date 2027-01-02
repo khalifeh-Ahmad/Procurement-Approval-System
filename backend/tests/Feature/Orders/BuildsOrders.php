@@ -10,8 +10,8 @@ use Illuminate\Testing\TestResponse;
 use Tests\Feature\ApprovalLevels\BuildsApprovals;
 
 /**
- * What the order tests share. Requests are approved and orders recorded through the API. Some order
- * statuses are set directly in the database.
+ * What the order tests share. Requests are approved, orders recorded, corrected and their cancellation
+ * asked for through the API. CLOSED and CANCELLED, which no action gives yet, are set directly in the database.
  */
 trait BuildsOrders
 {
@@ -34,34 +34,49 @@ trait BuildsOrders
             ->postJson("/api/requests/{$request->id}/order", array_merge(['placed_on' => now()->utc()->toDateString(), 'previous_order_id' => null], $overrides));
     }
 
-    /** POST …/order/correction ($action 'ask') or one of its answers ('withdraw', 'decline', 'confirm'). */
-    protected function correct(User $as, PurchaseRequest|int $request, string $action, array $body): TestResponse
+    /**
+     * POST …/order/$path. Asking is 'correction' or 'cancellation', the kind itself; the answers are
+     * 'correction/withdraw', 'correction/decline' and 'correction/confirm', and the first two for a cancellation.
+     */
+    protected function about(User $as, PurchaseRequest|int $request, string $path, array $body): TestResponse
     {
         $id = $request instanceof PurchaseRequest ? $request->id : $request;
 
-        return $this->actingAs($as)->postJson("/api/requests/$id/order/correction".($action === 'ask' ? '' : "/$action"), $body);
+        return $this->actingAs($as)->postJson("/api/requests/$id/order/$path", $body);
     }
 
-    /** Procurement asks for the correction of this order, and gets it; returns the id of the entry that asks. */
-    protected function ask(PurchaseRequest $request, int $order, ?int $replaces = null): int
+    /** A complete body for $path. Asking replaces request $asked; an answer names it. */
+    protected function bodyFor(string $path, int $order, ?int $asked): array
     {
-        $this->correct($this->procurement, $request, 'ask', ['order_id' => $order, 'replaces_request_id' => $replaces, 'reason' => 'Secret reason'])->assertOk();
+        [$kind, $answer] = [...explode('/', $path), null];
+
+        return match ($answer) {
+            null => ['order_id' => $order, 'replaces_request_id' => $asked, 'reason' => 'Secret reason'],
+            'confirm' => ["{$kind}_request_id" => $asked],
+            default => ["{$kind}_request_id" => $asked, 'reason' => 'Secret reason'],
+        };
+    }
+
+    /** Procurement asks for a correction or cancellation of this order, and gets it; returns the id of the entry that asks. */
+    protected function ask(string $kind, PurchaseRequest $request, int $order, ?int $replaces = null): int
+    {
+        $this->about($this->procurement, $request, $kind, $this->bodyFor($kind, $order, $replaces))->assertOk();
 
         return DB::table('audit_entries')->where('purchase_request_id', $request->id)->max('id');
     }
 
     /** The answer to that request, which must succeed. */
-    protected function answer(User $as, PurchaseRequest $request, string $action, int $asked): TestResponse
+    protected function answer(User $as, PurchaseRequest $request, string $path, int $asked): TestResponse
     {
-        return $this->correct($as, $request, $action, ['correction_request_id' => $asked] + ($action === 'confirm' ? [] : ['reason' => 'Secret reason']))->assertOk();
+        return $this->about($as, $request, $path, $this->bodyFor($path, 0, $asked))->assertOk();
     }
 
     /** Recorded and confirmed as an error by Alpha; returns the order's id and that of the request to correct it. */
-    protected function wrongRecord(PurchaseRequest $request, ?int $previous = null): array
+    protected function wrongRecord(PurchaseRequest $request): array
     {
-        $order = $this->record($request, ['previous_order_id' => $previous])->assertCreated()->json('data.order.id');
-        $asked = $this->ask($request, $order);
-        $this->answer($this->alpha, $request, 'confirm', $asked);
+        $order = $this->record($request)->assertCreated()->json('data.order.id');
+        $asked = $this->ask('correction', $request, $order);
+        $this->answer($this->alpha, $request, 'correction/confirm', $asked);
 
         return [$order, $asked];
     }

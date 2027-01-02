@@ -12,11 +12,12 @@ use Tests\Feature\ApprovalLevels\SeparateSessions;
 use Tests\TestCase;
 
 /**
- * Two parties correct the same order at once, with the data committed and the other party in a PHP process and MySQL
- * session of its own (separate-session.php). Each pair runs in both orders, one party waiting for the other's
- * commit, and then freely. Every result is asserted, so a 500 (a deadlock or a lock timeout) fails the test.
+ * Two parties ask for a correction or cancellation of the same order, or answer one, at the same time. The data is
+ * committed, and the other party runs in a PHP process and MySQL session of its own (separate-session.php). Each pair
+ * runs in both orders, one party waiting for the other's commit, and then freely. Every result is asserted, so a 500
+ * (a deadlock or a lock timeout) fails the test.
  */
-class CorrectionLockTest extends TestCase
+class AskAboutOrderLockTest extends TestCase
 {
     use BuildsOrders, DatabaseTruncation, SeparateSessions;
 
@@ -56,36 +57,55 @@ class CorrectionLockTest extends TestCase
      */
     public static function pairs(): array
     {
-        $confirmed = ['RECORDED_IN_ERROR'];
-        $error = ['ORDER_RECORDED_IN_ERROR'];
-        $declined = [self::OK, self::refused('ORDER_CHANGED', 'CORRECTION_DECLINED'), ['CORRECTION_DECLINED'], ['ORDER_CORRECTION_DECLINED']];
-        $withdrawn = [self::OK, self::refused('ORDER_CHANGED', 'ISSUED'), ['ISSUED'], ['ORDER_CORRECTION_WITHDRAWN']];
-        $asked = [self::OK, self::refused('ORDER_UNSETTLED', 'CORRECTION_REQUESTED'), ['CORRECTION_REQUESTED'], ['ORDER_CORRECTION_REQUESTED']];
+        // One succeeds and the other, refused with this code, sees the status it left.
+        $wins = fn (string $status, string $event, string $code = 'ORDER_CHANGED') => [self::OK, self::refused($code, $status), [$status], [$event]];
+        // After a decline the other one succeeds too: a declined request can still be withdrawn or replaced.
+        $both = fn (string $status, string ...$events) => [self::OK, self::OK, [$status], $events];
+        $confirmedFirst = [self::OK, self::NOT_ORDERED, ['RECORDED_IN_ERROR'], ['ORDER_RECORDED_IN_ERROR']];
         $recorded = [[201, null, null], self::refused('ORDER_EXISTS', 'ISSUED'), ['RECORDED_IN_ERROR', 'ISSUED'], ['ORDER_ISSUED']];
-        $confirmedFirst = [self::OK, self::NOT_ORDERED, $confirmed, $error];
 
-        return [
-            'confirm twice' => ['pending', 'confirm', 'confirm', $confirmedFirst, $confirmedFirst],
-            'confirm and decline' => ['pending', 'confirm', 'decline', $confirmedFirst, $declined],
-            'confirm and withdraw' => ['pending', 'confirm', 'withdraw', $confirmedFirst, $withdrawn],
-            // A declined request can still be withdrawn, so after a decline both succeed.
-            'decline and withdraw' => ['pending', 'decline', 'withdraw', [self::OK, self::OK, ['ISSUED'], ['ORDER_CORRECTION_DECLINED', 'ORDER_CORRECTION_WITHDRAWN']], $withdrawn],
-            'two people asking' => ['issued', 'ask', 'ask as colleague', $asked, $asked],
-            'two people asking again' => ['declined', 'ask', 'ask as colleague', $asked, $asked],
-            'confirm and record the real order' => ['pending', 'confirm', 'record', [self::OK, self::RECORD_CHANGED, $confirmed, $error],
-                [self::refused('ORDER_EXISTS', 'CORRECTION_REQUESTED'), self::OK, $confirmed, $error]],
-            'two recordings after the confirmation' => ['confirmed', 'record', 'record as colleague', $recorded, $recorded],
+        $pairs = [
+            'confirm twice' => ['correction', 'correction/confirm', 'correction/confirm', $confirmedFirst, $confirmedFirst],
+            'confirm and decline' => ['correction', 'correction/confirm', 'correction/decline', $confirmedFirst, $wins('CORRECTION_DECLINED', 'ORDER_CORRECTION_DECLINED')],
+            'confirm and withdraw' => ['correction', 'correction/confirm', 'correction/withdraw', $confirmedFirst, $wins('ISSUED', 'ORDER_CORRECTION_WITHDRAWN')],
+            'confirm and replace by a cancellation' => ['correction', 'correction/confirm', 'cancellation', $confirmedFirst, $wins('CANCELLATION_REQUESTED', 'ORDER_CANCELLATION_REQUESTED')],
+            'confirm and record the real order' => ['correction', 'correction/confirm', 'record', [self::OK, self::RECORD_CHANGED, ['RECORDED_IN_ERROR'], ['ORDER_RECORDED_IN_ERROR']],
+                [self::refused('ORDER_EXISTS', 'CORRECTION_REQUESTED'), self::OK, ['RECORDED_IN_ERROR'], ['ORDER_RECORDED_IN_ERROR']]],
+            'two people asking for different kinds' => ['issued', 'correction', 'cancellation as colleague',
+                $wins('CORRECTION_REQUESTED', 'ORDER_CORRECTION_REQUESTED'), $wins('CANCELLATION_REQUESTED', 'ORDER_CANCELLATION_REQUESTED')],
+            'two recordings after the confirmation' => ['correction/confirm', 'record', 'record as colleague', $recorded, $recorded],
         ];
+
+        foreach (['correction' => 'cancellation', 'cancellation' => 'correction'] as $kind => $other) {
+            [$X, $Y] = [strtoupper($kind), strtoupper($other)];
+            $asked = $wins("{$X}_REQUESTED", "ORDER_{$X}_REQUESTED", 'ORDER_UNSETTLED');
+            $pairs += [
+                "$kind: decline and withdraw" => [$kind, "$kind/decline", "$kind/withdraw",
+                    $both('ISSUED', "ORDER_{$X}_DECLINED", "ORDER_{$X}_WITHDRAWN"), $wins('ISSUED', "ORDER_{$X}_WITHDRAWN")],
+                "$kind: decline and replace by a $other" => [$kind, "$kind/decline", $other,
+                    $both("{$Y}_REQUESTED", "ORDER_{$X}_DECLINED", "ORDER_{$Y}_REQUESTED"), $wins("{$Y}_REQUESTED", "ORDER_{$Y}_REQUESTED")],
+                "$kind: two people asking" => ['issued', $kind, "$kind as colleague", $asked, $asked],
+                "$kind: two people asking again" => ["$kind/decline", $kind, "$kind as colleague", $asked, $asked],
+                "$kind: one asks again, a colleague for a $other" => ["$kind/decline", $kind, "$other as colleague",
+                    $wins("{$X}_REQUESTED", "ORDER_{$X}_REQUESTED"), $wins("{$Y}_REQUESTED", "ORDER_{$Y}_REQUESTED")],
+            ];
+        }
+
+        return $pairs;
     }
 
-    /** @return array{PurchaseRequest, ?int, int} the request, the correction asked for last, and its order */
+    /**
+     * Recorded ('issued'), then asked for a kind, and then answered if $state is an answer.
+     *
+     * @return array{PurchaseRequest, ?int, int} the request, the correction or cancellation asked for, and its order
+     */
     private function requestWith(string $state): array
     {
         $request = $this->approved();
         $order = $this->record($request)->assertCreated()->json('data.order.id');
-        $asked = $state === 'issued' ? null : $this->ask($request, $order);
-        if (in_array($state, ['declined', 'confirmed'], true)) {
-            $this->answer($this->alpha, $request, $state === 'declined' ? 'decline' : 'confirm', $asked);
+        $asked = $state === 'issued' ? null : $this->ask(strtok($state, '/'), $request, $order);
+        if (str_contains($state, '/')) {
+            $this->answer($this->alpha, $request, $state, $asked);
         }
 
         return [$request, $asked, $order];
@@ -94,19 +114,16 @@ class CorrectionLockTest extends TestCase
     /** @return array{User, string, array} who sends what, as their screen showed the request in that state */
     private function sent(string $action, string $state, ?int $asked, int $order): array
     {
-        return match ($action) {
-            'confirm' => [$this->alpha, 'order/correction/confirm', ['correction_request_id' => $asked]],
-            'decline' => [$this->alpha, 'order/correction/decline', ['correction_request_id' => $asked, 'reason' => 'It was placed']],
-            'withdraw' => [$this->procurement, 'order/correction/withdraw', ['correction_request_id' => $asked, 'reason' => 'It was placed']],
-            'ask', 'ask as colleague' => [
-                $action === 'ask' ? $this->procurement : $this->colleague, 'order/correction',
-                ['order_id' => $order, 'replaces_request_id' => $asked, 'reason' => 'Never placed'],
-            ],
-            'record', 'record as colleague' => [
-                $action === 'record' ? $this->procurement : $this->colleague, 'order',
-                ['placed_on' => now()->utc()->toDateString(), 'previous_order_id' => $state === 'confirmed' ? $order : null],
-            ],
+        $path = str_replace(' as colleague', '', $action);
+        $user = match (true) {
+            $path !== $action => $this->colleague,
+            str_ends_with($path, '/decline'), str_ends_with($path, '/confirm') => $this->alpha,
+            default => $this->procurement,
         };
+
+        return $path === 'record'
+            ? [$user, 'order', ['placed_on' => now()->utc()->toDateString(), 'previous_order_id' => $state === 'correction/confirm' ? $order : null]]
+            : [$user, "order/$path", $this->bodyFor($path, $order, $asked)];
     }
 
     /**
@@ -171,6 +188,11 @@ class CorrectionLockTest extends TestCase
             ));
 
             $this->assertSame($expected, $outcome, "$first before $second");
+
+            // Whoever was first: as long as the record is not confirmed as an error, no other order can be recorded.
+            if (end($outcome[2]) !== 'RECORDED_IN_ERROR') {
+                $this->assertApiError($this->record($request), 409, 'ORDER_EXISTS');
+            }
         }
 
         // Each in a session of its own, both waiting at the lock: MySQL decides who is first.
@@ -190,11 +212,11 @@ class CorrectionLockTest extends TestCase
     }
 
     /**
-     * Two sessions that have both taken their locks, and only then both write their entry. If a
-     * correction locked the budget the two requests share, the second one would not get that far.
+     * Two sessions that have both taken their locks, and only then both write their entry. If one
+     * locked the budget the two requests share, the second one would not get that far.
      */
     #[DataProvider('actions')]
-    public function test_two_different_requests_are_corrected_at_the_same_time_without_a_deadlock(string $state, string $action, string $status): void
+    public function test_two_different_requests_are_asked_about_or_answered_at_the_same_time_without_a_deadlock(string $state, string $action, string $status): void
     {
         $sessions = $requests = [];
         foreach ([0, 1] as $n) {
@@ -213,20 +235,25 @@ class CorrectionLockTest extends TestCase
     public static function actions(): array
     {
         return [
-            'ask' => ['issued', 'ask', 'CORRECTION_REQUESTED'],
-            'withdraw' => ['pending', 'withdraw', 'ISSUED'],
-            'decline' => ['pending', 'decline', 'CORRECTION_DECLINED'],
-            'confirm' => ['pending', 'confirm', 'RECORDED_IN_ERROR'],
+            'ask for a correction' => ['issued', 'correction', 'CORRECTION_REQUESTED'],
+            'withdraw a correction' => ['correction', 'correction/withdraw', 'ISSUED'],
+            'decline a correction' => ['correction', 'correction/decline', 'CORRECTION_DECLINED'],
+            'confirm a correction' => ['correction', 'correction/confirm', 'RECORDED_IN_ERROR'],
+            'ask for a cancellation' => ['issued', 'cancellation', 'CANCELLATION_REQUESTED'],
+            'withdraw a cancellation' => ['cancellation', 'cancellation/withdraw', 'ISSUED'],
+            'decline a cancellation' => ['cancellation', 'cancellation/decline', 'CANCELLATION_DECLINED'],
+            'replace a correction' => ['correction', 'cancellation', 'CANCELLATION_REQUESTED'],
+            'replace a cancellation' => ['cancellation', 'correction', 'CORRECTION_REQUESTED'],
         ];
     }
 
     /** The real order is being recorded, after the confirmation, when the Manager's confirmation arrives a second time. */
     public function test_a_repeated_confirmation_waits_for_the_real_order_and_leaves_it_alone(): void
     {
-        [$request, $asked, $wrong] = $this->requestWith('confirmed');
+        [$request, $asked, $wrong] = $this->requestWith('correction/confirm');
 
         $outcome = $this->outcome($request, fn () => $this->oneWaitsForTheOther(
-            $request, $this->sent('record', 'confirmed', $asked, $wrong), $this->sent('confirm', 'pending', $asked, $wrong),
+            $request, $this->sent('record', 'correction/confirm', $asked, $wrong), $this->sent('correction/confirm', 'correction', $asked, $wrong),
         ));
 
         $this->assertSame([[201, null, null], self::refused('ORDER_CHANGED', 'ISSUED'), ['RECORDED_IN_ERROR', 'ISSUED'], ['ORDER_ISSUED']], $outcome);

@@ -60,6 +60,23 @@ class OrderConfidentialityTest extends TestCase
         return ['detail' => $detail->json(), 'list' => $list->json()];
     }
 
+    /** Every action that leaves the order recorded, for both kinds, with $check after each one. The order is ISSUED before and after. */
+    private function askDeclineAndReplace(PurchaseRequest $request, int $order, callable $check): void
+    {
+        foreach ([['correction', 'cancellation'], ['cancellation', 'correction']] as [$kind, $other]) {
+            $asked = null;
+            // Pending, replaced, replaced back, declined, asked again, declined, replaced, withdrawn.
+            foreach ([$kind, $other, $kind, "$kind/decline", $kind, "$kind/decline", $other, "$other/withdraw"] as $path) {
+                if (str_contains($path, '/')) {
+                    $this->answer(str_ends_with($path, 'decline') ? $this->alpha : $this->procurement, $request, $path, $asked);
+                } else {
+                    $asked = $this->ask($path, $request, $order, $asked);
+                }
+                $check();
+            }
+        }
+    }
+
     public function test_the_employee_sees_only_that_an_order_was_recorded(): void
     {
         $request = $this->approved();
@@ -77,7 +94,7 @@ class OrderConfidentialityTest extends TestCase
         $this->assertSame($expected, $this->employeeView($request));
     }
 
-    public function test_the_employee_sees_a_correction_only_once_it_is_confirmed(): void
+    public function test_the_employee_sees_no_request_about_an_order_until_a_correction_is_confirmed(): void
     {
         $request = $this->approved();
         $order = $this->record($request, ['placed_on' => '2026-12-10'])->assertCreated()->json('data.order.id');
@@ -90,23 +107,16 @@ class OrderConfidentialityTest extends TestCase
         };
 
         $unseen();
-        $asked = $this->ask($request, $order);
+        $this->askDeclineAndReplace($request, $order, $unseen);
+        $asked = $this->ask('correction', $request, $order);
         $unseen();
-        $this->answer($this->procurement, $request, 'withdraw', $asked);
-        $unseen();
-        $asked = $this->ask($request, $order);
-        $unseen();
-        $this->answer($this->alpha, $request, 'decline', $asked);
-        $unseen();
-        $asked = $this->ask($request, $order, $asked);
-        $unseen();
-        $this->travelTo('2026-12-20 10:20:30');
-        $this->answer($this->alpha, $request, 'confirm', $asked);
+        $this->travelTo('2027-01-20 10:20:30');
+        $this->answer($this->alpha, $request, 'correction/confirm', $asked);
 
         $expected = $before[0];
         $expected['detail']['data']['history'][] = [
             'event' => 'ORDER_RECORDED_IN_ERROR', 'from_status' => 'APPROVED', 'to_status' => 'APPROVED',
-            'actor_role' => 'MANAGER', 'occurred_at' => '2026-12-20T10:20:30Z', 'note' => null,
+            'actor_role' => 'MANAGER', 'occurred_at' => '2027-01-20T10:20:30Z', 'note' => null,
         ];
         $this->assertSame($expected, $this->employeeView($request));
     }
@@ -170,14 +180,8 @@ class OrderConfidentialityTest extends TestCase
         $order = $this->record($request)->assertCreated()->json('data.order.id');
         $this->assertSame($before, $budgets());
 
-        $asked = $this->ask($request, $order);
-        $this->assertSame($before, $budgets());
-        $this->answer($this->procurement, $request, 'withdraw', $asked);
-        $this->assertSame($before, $budgets());
-        $asked = $this->ask($request, $order);
-        $this->answer($this->alpha, $request, 'decline', $asked);
-        $this->assertSame($before, $budgets());
-        $this->answer($this->alpha, $request, 'confirm', $this->ask($request, $order, $asked));
+        $this->askDeclineAndReplace($request, $order, fn () => $this->assertSame($before, $budgets()));
+        $this->answer($this->alpha, $request, 'correction/confirm', $this->ask('correction', $request, $order));
         $this->assertSame($before, $budgets());
         foreach (['/api/requests', "/api/requests/{$request->id}"] as $path) {
             $this->assertApiError($this->actingAs($finance)->getJson($path), 403, 'FORBIDDEN_ROLE');
