@@ -5,8 +5,8 @@ namespace App\Enums;
 /**
  * Business audit events (AC5.1, D9). The five workflow steps, plus those that do not change the
  * status: the first approval of a two-level request (v2.2, at most once), the two Manager
- * assignment events (v2), which may repeat, and the ten order events (v2.6), of which the
- * cancellation events and ORDER_CLOSED are not written yet.
+ * assignment events (v2), which may repeat, and the ten order events (v2.6), of which
+ * ORDER_CANCELLED and ORDER_CLOSED are not written yet.
  */
 enum AuditEvent: string
 {
@@ -29,6 +29,7 @@ enum AuditEvent: string
     case OrderCorrectionDeclined = 'ORDER_CORRECTION_DECLINED';
     // The Manager who gave the final approval confirmed that it was never placed.
     case OrderRecordedInError = 'ORDER_RECORDED_IN_ERROR';
+    // Procurement says it was cancelled with the supplier. Withdrawn: it still stands. Declined: not settled.
     case OrderCancellationRequested = 'ORDER_CANCELLATION_REQUESTED';
     case OrderCancellationWithdrawn = 'ORDER_CANCELLATION_WITHDRAWN';
     case OrderCancellationDeclined = 'ORDER_CANCELLATION_DECLINED';

@@ -8,6 +8,7 @@ use App\Http\Controllers\DecisionController;
 use App\Http\Controllers\DepartmentController;
 use App\Http\Controllers\ForwardController;
 use App\Http\Controllers\ManagerController;
+use App\Http\Controllers\OrderCancellationController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\OrderCorrectionController;
 use App\Http\Controllers\OverviewController;
@@ -67,6 +68,10 @@ Route::middleware('auth:sanctum')->group(function () {
         // The recorded order was never placed: Procurement asks, a Manager confirms or declines (below).
         Route::post('/requests/{purchaseRequest}/order/correction', [OrderCorrectionController::class, 'store']);
         Route::post('/requests/{purchaseRequest}/order/correction/withdraw', [OrderCorrectionController::class, 'withdraw']);
+
+        // It was cancelled with the supplier: Procurement asks, a Manager declines (below). Nothing confirms it yet.
+        Route::post('/requests/{purchaseRequest}/order/cancellation', [OrderCancellationController::class, 'store']);
+        Route::post('/requests/{purchaseRequest}/order/cancellation/withdraw', [OrderCancellationController::class, 'withdraw']);
     });
 
     // Only Managers decide, and only at an approval level assigned to them (checked under the row
@@ -78,6 +83,7 @@ Route::middleware('auth:sanctum')->group(function () {
         // Only the Manager who gave the final approval (checked under the row lock).
         Route::post('/requests/{purchaseRequest}/order/correction/decline', [OrderCorrectionController::class, 'decline']);
         Route::post('/requests/{purchaseRequest}/order/correction/confirm', [OrderCorrectionController::class, 'confirm']);
+        Route::post('/requests/{purchaseRequest}/order/cancellation/decline', [OrderCancellationController::class, 'decline']);
     });
 
     // Only Finance maintains budgets, and it has no request endpoint. Nothing deletes a budget.

@@ -5,13 +5,13 @@ namespace App\Http\Requests;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
- * Input shape only (-> 422 VALIDATION_FAILED). Whether order_id and replaces_request_id are still what the caller saw
- * (409) is checked under the row lock in RequestOrderCorrection.
+ * Ask for a correction or a cancellation. Input shape only (-> 422 VALIDATION_FAILED). Whether order_id and
+ * replaces_request_id are still what the caller saw (409) is checked under the row lock in AskAboutOrder.
  *
- * replaces_request_id must be sent, as null when the caller saw no declined request. A whitespace-only reason is
+ * replaces_request_id must be sent, as null when the caller saw no pending or declined request. A whitespace-only reason is
  * blank: the global TrimStrings/ConvertEmptyStringsToNull middleware turns it into null, which `required` refuses.
  */
-class RequestOrderCorrectionRequest extends FormRequest
+class AskAboutOrderRequest extends FormRequest
 {
     public function rules(): array
     {

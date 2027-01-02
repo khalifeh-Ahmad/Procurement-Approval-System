@@ -63,6 +63,10 @@ Source of truth together with MVP requirements (revision 2) and the conceptual d
 | 2.7 | In the staff detail `order.status` can be `CORRECTION_REQUESTED` or `CORRECTION_DECLINED`, and `order.unsettled_request` is then set (§3.2, §3.7). `allowed_actions` on APPROVED gains `request_order_correction` and `withdraw_order_correction` for Procurement, `confirm_order_correction` and `decline_order_correction` for that Manager. |
 | 2.7 | New audit events ORDER_CORRECTION_REQUESTED, ORDER_CORRECTION_WITHDRAWN, ORDER_CORRECTION_DECLINED and ORDER_RECORDED_IN_ERROR. The Employee sees only the last one (§3.1, §5). |
 | 2.7 | **Until v2.11 no list shows a correction that waits for a Manager:** `actionable_for=me` and the Overview's `needs_action` leave it out (§2.1.1, §2.6). Only the request's detail shows it. |
+| 2.8 | Procurement can report that a recorded order was cancelled with the supplier (§2.8.2): ask (`POST …/order/cancellation`) or withdraw (`…/cancellation/withdraw`); the Manager who gave the final approval declines (`…/cancellation/decline`). The request does not change, not even `updated_at`, and neither does a budget. **A cancellation cannot be confirmed before v2.9, so nothing is released yet.** |
+| 2.8 | An order has at most one request that is pending or was declined, and asking for the other kind replaces it. So `POST …/order/correction` now also replaces a cancellation, and its `replaces_request_id` names the pending or declined request of either kind (§2.8.1). `ORDER_UNSETTLED` now means only that the same kind is already pending. No new codes. |
+| 2.8 | In the staff detail `order.status` can be `CANCELLATION_REQUESTED` or `CANCELLATION_DECLINED`, with `order.unsettled_request` set as for a correction (§3.2, §3.8). `allowed_actions` on APPROVED gains `request_order_cancellation` and `withdraw_order_cancellation` for Procurement, also next to the correction actions, and `decline_order_cancellation` for that Manager. |
+| 2.8 | New audit events ORDER_CANCELLATION_REQUESTED, ORDER_CANCELLATION_WITHDRAWN and ORDER_CANCELLATION_DECLINED, none of them visible to the Employee (§5). Until v2.11 no list shows a waiting cancellation, as with corrections. |
 
 ## Conventions
 
@@ -98,17 +102,20 @@ Source of truth together with MVP requirements (revision 2) and the conceptual d
 | | `POST /api/requests/{id}/order` | Record an order already placed with the supplier (APPROVED) |
 | | `POST /api/requests/{id}/order/correction` | Ask to have the recorded order confirmed as never placed |
 | | `POST /api/requests/{id}/order/correction/withdraw` | Withdraw that: the order was placed and still stands |
+| | `POST /api/requests/{id}/order/cancellation` | Report that the recorded order was cancelled with the supplier |
+| | `POST /api/requests/{id}/order/cancellation/withdraw` | Withdraw that: the order still stands |
 | Manager | `POST /api/requests/{id}/approve` | T3, or the first of two approvals |
 | | `POST /api/requests/{id}/reject` | T4 |
 | | `POST /api/requests/{id}/order/correction/decline` | Decline a correction |
 | | `POST /api/requests/{id}/order/correction/confirm` | Confirm that the order was recorded in error |
+| | `POST /api/requests/{id}/order/cancellation/decline` | Decline a cancellation |
 | Finance | `GET /api/departments` | Departments to choose from |
 | | `GET /api/budgets`, `POST /api/budgets` | List and create budgets |
 | | `GET /api/budgets/{id}`, `PATCH /api/budgets/{id}` | One budget with its changes; change its amount |
 
 No endpoint edits/deletes audit entries, deletes drafts, cancels, or sends back. No endpoint deletes a budget, edits or
-deletes its recorded changes, or creates a department. No endpoint places an order with a supplier, and none cancels,
-closes or deletes a recorded one, or changes anything on it but its status.
+deletes its recorded changes, or creates a department. No endpoint places an order with a supplier or cancels one there, and none
+confirms a reported cancellation (before v2.9), closes or deletes a recorded order, or changes anything on it but its status.
 
 ## 2. Error precedence (logical contract)
 
@@ -118,10 +125,10 @@ When more than one failure condition applies to a call, the response reflects th
 2. 403 — the caller's role may never use this endpoint (decided without loading the resource). One exception:
    403 `NOT_ASSIGNED_MANAGER` depends on the request, so it is decided under the row lock **after** the 409 state
    checks, the approval level included (§2.4.1): a Manager who is not assigned sees the same 409 as anyone else once
-   the request has moved on. The same holds for a correction and the Manager who gave the final approval (§2.8.1).
+   the request has moved on. The same holds for a correction or cancellation of an order and the Manager who gave the final approval (§2.8.1, §2.8.2).
 3. 404 — resource does not exist or is not visible to the caller
 4. 422 — malformed input (shape, types, lengths, whitespace-only required text)
-5. 409 — current state, approval level, quotation revision, assignment, order, correction or budget conflicts (checked under the row lock; a
+5. 409 — current state, approval level, quotation revision, assignment, order, correction, cancellation or budget conflicts (checked under the row lock; a
    duplicate budget by the unique key)
 6. 422 — data-dependent rules (submission completeness, quotation belongs to request, zero quotations, currency mismatch,
    the Managers chosen for each approval level, no budget or not enough of it when forwarding, a budget amount below what is
@@ -135,7 +142,8 @@ When more than one failure condition applies to a call, the response reflects th
 Visibility: an Employee sees only their own requests (including drafts). Procurement and Managers see every non-DRAFT request.
 Finance sees none.
 Visibility is not permission: every Manager can read every non-draft request, but only the Manager of its current approval
-level may decide it, and only the one who gave the final approval may confirm or decline a correction of its order.
+level may decide it, and only the one who gave the final approval may confirm or decline a correction,
+or decline a cancellation, of its order.
 
 ### 2.1 Auth & shared reads
 
@@ -162,7 +170,7 @@ Filters combine with AND.
 
 - `approver` and `actionable_for` take only `me`; any other value, or any use by Procurement or an Employee, is 422 `VALIDATION_FAILED`.
 - `actionable_for` implies PENDING_APPROVAL: with another `status` the list is empty, not an error.
-- Until v2.11 `actionable_for=me` does not hold corrections waiting for the caller (§2.8.1), and a staff row does not show them.
+- Until v2.11 `actionable_for=me` does not hold corrections and cancellations waiting for the caller (§2.8.1, §2.8.2), and a staff row does not show them.
 - After a first approval the request leaves the level-1 Manager's `actionable_for=me`, stays in their `assigned_to=me`, and
   enters the level-2 Manager's `actionable_for=me`.
 - Decided for v2.2: `assigned_to=me` keeps its meaning, so a level-2 Manager's requests are never in it. `approver=me` holds
@@ -198,8 +206,10 @@ department later does not change it. The Employee neither sends the department n
 | `GET /api/managers` | — | — | 200 `{ data: [ { id, name } ] }`, every MANAGER user, by name | 403 |
 | `POST /api/requests/{id}/assignment` | PENDING_APPROVAL (unchanged) | `{ level, assigned_manager_id, expected_assigned_manager_id, reason }` — see §2.5 | 200 staff detail | 403, 404, 422 `VALIDATION_FAILED`, 409 `NOT_PENDING_APPROVAL` (SUBMITTED) / `REQUEST_FINAL` / `APPROVAL_LEVEL_CHANGED` / `ASSIGNMENT_CHANGED`. Any failure stores nothing. |
 | `POST /api/requests/{id}/order` | APPROVED (unchanged) | `{ placed_on, previous_order_id }` — see §2.8 | 201 staff detail | 403, 404, 422 `VALIDATION_FAILED` (shape), 409 `REQUEST_NOT_APPROVED` (SUBMITTED, PENDING_APPROVAL, REJECTED) / `ORDER_NOT_TRACKED` / `ORDER_EXISTS` / `ORDER_CHANGED`, 422 `VALIDATION_FAILED` (`placed_on` before the day of the final approval). Any failure stores nothing. |
-| `POST /api/requests/{id}/order/correction` | order ISSUED or CORRECTION_DECLINED → CORRECTION_REQUESTED | `{ order_id, replaces_request_id, reason }` — see §2.8.1 | 200 staff detail | 403, 404, 422 `VALIDATION_FAILED`, 409 `NOT_ORDERED` / `ORDER_FINAL` / `ORDER_CHANGED` / `ORDER_UNSETTLED`. Any failure stores nothing. |
+| `POST /api/requests/{id}/order/correction` | order ISSUED, CORRECTION_DECLINED, CANCELLATION_REQUESTED or CANCELLATION_DECLINED → CORRECTION_REQUESTED | `{ order_id, replaces_request_id, reason }` — see §2.8.1 | 200 staff detail | 403, 404, 422 `VALIDATION_FAILED`, 409 `NOT_ORDERED` / `ORDER_FINAL` / `ORDER_CHANGED` / `ORDER_UNSETTLED`. Any failure stores nothing. |
 | `POST /api/requests/{id}/order/correction/withdraw` | order CORRECTION_REQUESTED or CORRECTION_DECLINED → ISSUED | `{ correction_request_id, reason }` — see §2.8.1 | 200 staff detail | 403, 404, 422 `VALIDATION_FAILED`, 409 `NOT_ORDERED` / `ORDER_FINAL` / `ORDER_CHANGED`. Any failure stores nothing. |
+| `POST /api/requests/{id}/order/cancellation` | order ISSUED, CANCELLATION_DECLINED, CORRECTION_REQUESTED or CORRECTION_DECLINED → CANCELLATION_REQUESTED | `{ order_id, replaces_request_id, reason }` — see §2.8.2 | 200 staff detail | as `…/order/correction` |
+| `POST /api/requests/{id}/order/cancellation/withdraw` | order CANCELLATION_REQUESTED or CANCELLATION_DECLINED → ISSUED | `{ cancellation_request_id, reason }` — see §2.8.2 | 200 staff detail | as `…/order/correction/withdraw` |
 
 #### 2.3.1 Forwarding rules
 
@@ -252,13 +262,14 @@ On success, in the same transaction: the whole selected amount is added to that 
 | `POST /api/requests/{id}/reject` | PENDING_APPROVAL → REJECTED | `{ expected_approval_level, reason }`, reason non-blank — see §2.4.1 | 200 staff detail | as approve + 422 `VALIDATION_FAILED` on a missing/blank reason |
 | `POST /api/requests/{id}/order/correction/decline` | order CORRECTION_REQUESTED → CORRECTION_DECLINED | `{ correction_request_id, reason }` — see §2.8.1 | 200 staff detail | 403, 404, 422 `VALIDATION_FAILED`, 409 `NOT_ORDERED` / `ORDER_FINAL` / `ORDER_CHANGED`, 403 `NOT_ASSIGNED_MANAGER`. Any failure stores nothing. |
 | `POST /api/requests/{id}/order/correction/confirm` | order CORRECTION_REQUESTED → RECORDED_IN_ERROR | `{ correction_request_id }` — see §2.8.1 | 200 staff detail | as decline |
+| `POST /api/requests/{id}/order/cancellation/decline` | order CANCELLATION_REQUESTED → CANCELLATION_DECLINED | `{ cancellation_request_id, reason }` — see §2.8.2 | 200 staff detail | as `…/order/correction/decline` |
 
 #### 2.4.1 Decision rules
 
 One or two approval levels, fixed at forwarding (§2.3.1). Each level has one Manager: `assigned_manager` at level 1,
 `approval.second_manager` at level 2. Only the Manager of the current level decides. Only MANAGER may call these endpoints
 (403 `FORBIDDEN_ROLE` otherwise, before the request or the input is considered). A DRAFT, unknown or malformed id is 404.
-This section covers `approve` and `reject`; for the two correction endpoints see §2.8.1.
+This section covers `approve` and `reject`; for the endpoints about an order see §2.8.1 and §2.8.2.
 
 Input (422 `VALIDATION_FAILED`, before the resource state is considered):
 
@@ -361,7 +372,7 @@ appear, not even as a count.
   - `approval_level`: 1 or 2, the level awaiting the Manager; `null` for Procurement.
 
 Orders (§2.8) change no figure here: `approved_value` counts decisions, whether or not an order is recorded, and neither an approved
-request without an order nor (until v2.11) a correction waiting for a Manager is in `needs_action`.
+request without an order nor (until v2.11) a correction or cancellation waiting for a Manager is in `needs_action`.
 
 ### 2.7 Budgets (Finance)
 
@@ -460,7 +471,7 @@ Under the request row lock, in this order (first failure wins):
 1. Status not APPROVED → 409 `REQUEST_NOT_APPROVED`. Also for REJECTED, not `REQUEST_FINAL`.
 2. The request was approved before orders were recorded in the system (`approved_before_orders`) → 409 `ORDER_NOT_TRACKED`.
 3. It already has an order that counts → 409 `ORDER_EXISTS` (`details: { current_status, order_status }`). This covers a repeated call,
-   a colleague who was faster, and an order whose correction is pending or was declined.
+   a colleague who was faster, and an order whose correction or cancellation is pending or was declined.
 4. `previous_order_id` is not the newest record in `orders_recorded_in_error`, or is `null` although there is one → 409 `ORDER_CHANGED`. So
    a form from before a correction cannot bring the wrong record back.
 5. `placed_on` is before the UTC day of the final approval → 422 `VALIDATION_FAILED`, `errors.placed_on:
@@ -471,7 +482,8 @@ On success, in the same transaction: the order and its lines are stored, and one
 request changes, not even `updated_at`, and no budget changes: the amount has been set aside since the approval.
 
 A request has at most one order that counts: any but those confirmed as recorded in error. An order that was never placed can be
-corrected (§2.8.1). Otherwise a recorded order cannot be changed, cancelled or closed yet, and a wrong date stays. The server never retries, and a client must not resend after a 409: reload first.
+corrected (§2.8.1). For one that was cancelled with the supplier, a cancellation can be asked for, but not confirmed yet (§2.8.2). Otherwise a
+recorded order cannot be changed or closed yet, and a wrong date stays. The server never retries, and a client must not resend after a 409: reload first.
 
 **Requests approved before v2.6** have `approved_before_orders: true`. Nobody recorded whether they were ordered, so they get no order,
 and their `order: null` says nothing about a purchase. Requests in any other status at that moment are not marked, and can get an
@@ -482,12 +494,12 @@ order once they are approved.
 #### 2.8.1 Correcting an order recorded in error
 
 Only for a recorded order that was **never placed** with the supplier, for example one recorded on the wrong request. Not for a wrong
-date, nor for a real order that was cancelled. The API cannot check the statement, so a second person confirms it: the Manager who gave
+date, nor for a real order that was cancelled (§2.8.2). The API cannot check the statement, so a second person confirms it: the Manager who gave
 the **final** approval, the level-2 Manager alone on a two-level request. Nobody else can, and there is no way to name another Manager.
 
 | Action | Role | Order status | Audit entry |
 |---|---|---|---|
-| `correction` (ask): it was never placed | PROCUREMENT | ISSUED, CORRECTION_DECLINED → CORRECTION_REQUESTED | ORDER_CORRECTION_REQUESTED |
+| `correction` (ask): it was never placed | PROCUREMENT | ISSUED, CORRECTION_DECLINED, CANCELLATION_REQUESTED, CANCELLATION_DECLINED → CORRECTION_REQUESTED | ORDER_CORRECTION_REQUESTED |
 | `withdraw`: it was placed and still stands | PROCUREMENT | CORRECTION_REQUESTED, CORRECTION_DECLINED → ISSUED | ORDER_CORRECTION_WITHDRAWN |
 | `decline`: the reason does not convince | MANAGER, final approver | CORRECTION_REQUESTED → CORRECTION_DECLINED | ORDER_CORRECTION_DECLINED |
 | `confirm` | MANAGER, final approver | CORRECTION_REQUESTED → RECORDED_IN_ERROR | ORDER_RECORDED_IN_ERROR |
@@ -496,8 +508,8 @@ Another role is 403 `FORBIDDEN_ROLE`, before the request or the input is conside
 (422 `VALIDATION_FAILED`, before the resource state is considered):
 
 - `order_id` (ask): required integer ≥ 1 — the `order.id` the caller saw.
-- `replaces_request_id` (ask): must be present; `null` or integer ≥ 1 — the `order.unsettled_request.id` of the declined correction the
-  caller saw, `null` when there was none.
+- `replaces_request_id` (ask): must be present; `null` or integer ≥ 1 — the `order.unsettled_request.id` the caller saw, `null` when
+  there was none. This is the request that the new one replaces, of either kind.
 - `correction_request_id` (the others): required integer ≥ 1 — the `order.unsettled_request.id` the caller saw and means.
 - `reason` (all but confirm): required string, at most 2000 characters, trimmed; whitespace-only is refused. Staff-only.
 
@@ -508,23 +520,60 @@ Under the request row lock, in this order (first failure wins):
 2. The order is CLOSED or CANCELLED → 409 `ORDER_FINAL`. No endpoint writes these yet.
 3. Ask only:
    - `order_id` is not this order → 409 `ORDER_CHANGED`.
-   - The status is neither ISSUED nor CORRECTION_DECLINED → 409 `ORDER_UNSETTLED`.
-   - `replaces_request_id` is not the declined correction, or is `null` although there is one → 409 `ORDER_CHANGED`.
-4. Withdraw, decline, confirm: `correction_request_id` is not the current correction of this order → 409 `ORDER_CHANGED`. For
-   decline and confirm it must also still be pending. A Manager thus confirms exactly the reason they read.
+   - A correction is already pending (CORRECTION_REQUESTED) → 409 `ORDER_UNSETTLED`.
+   - `replaces_request_id` is not the correction or cancellation that is pending or declined now, or is `null` although there is one → 409
+     `ORDER_CHANGED`. So nobody replaces a request they have not seen.
+4. Withdraw, decline, confirm: `correction_request_id` is not the current correction of this order → 409 `ORDER_CHANGED`. The id of a
+   cancellation never matches here, nor does that of a correction that was replaced. For decline and confirm it must also still be
+   pending. A Manager thus confirms exactly the reason they read.
 5. Decline, confirm: the caller did not give the final approval → 403 `NOT_ASSIGNED_MANAGER` (no `details`).
 
 On success, in the same transaction: the order's status changes and one audit entry is written. Nothing else changes: not the
 order's other fields or lines, not the request (not even `updated_at`), and **no budget, also when confirmed**: the approval still holds.
 
 - **Pending or declined**, the order still counts, so no other order can be recorded. After a decline it is not settled whether the order
-  was placed; Procurement asks again with a better reason, or withdraws.
+  was placed; Procurement asks again with a better reason, asks for a cancellation instead (§2.8.2), or withdraws.
+- **Replaced** by a cancellation, a correction can no longer be withdrawn, declined or confirmed.
 - **Confirmed**, the record is kept in `orders_recorded_in_error`, `order` is `null`, and Procurement can record the real order. This cannot
   be undone.
 
-`allowed_actions` on APPROVED, for Procurement: `request_order_correction` while ISSUED, `withdraw_order_correction` while
-CORRECTION_REQUESTED, both (withdraw first) while CORRECTION_DECLINED. For the final approver: `confirm_order_correction`,
-`decline_order_correction` while CORRECTION_REQUESTED. Until v2.11 no list shows that Manager a waiting correction (§2.1.1, §2.6).
+`allowed_actions` on APPROVED while an order counts, for corrections and cancellations, in this order; `[]` for every other Manager and in
+every other order status:
+
+| Order status | PROCUREMENT | MANAGER, final approver |
+|---|---|---|
+| ISSUED | `request_order_cancellation`, `request_order_correction` | |
+| CORRECTION_REQUESTED | `withdraw_order_correction`, `request_order_cancellation` | `confirm_order_correction`, `decline_order_correction` |
+| CORRECTION_DECLINED | `withdraw_order_correction`, `request_order_correction`, `request_order_cancellation` | |
+| CANCELLATION_REQUESTED | `withdraw_order_cancellation`, `request_order_correction` | `decline_order_cancellation` |
+| CANCELLATION_DECLINED | `withdraw_order_cancellation`, `request_order_cancellation`, `request_order_correction` | |
+
+Until v2.11 no list shows that Manager a waiting correction or cancellation (§2.1.1, §2.6).
+
+#### 2.8.2 Reporting an order as cancelled with the supplier
+
+Only for an order that was placed and that Procurement **has already cancelled with the supplier**: nothing arrived and nothing will. The
+API cancels nothing there and cannot check the statement. An order that was never placed needs a correction instead (§2.8.1).
+
+**A cancellation cannot be confirmed before v2.9.** Until then it can only be asked for, declined and withdrawn. No order becomes CANCELLED
+and nothing is released.
+
+| Action | Role | Order status | Audit entry |
+|---|---|---|---|
+| `cancellation` (ask): it was cancelled with the supplier | PROCUREMENT | ISSUED, CANCELLATION_DECLINED, CORRECTION_REQUESTED, CORRECTION_DECLINED → CANCELLATION_REQUESTED | ORDER_CANCELLATION_REQUESTED |
+| `withdraw`: it still stands | PROCUREMENT | CANCELLATION_REQUESTED, CANCELLATION_DECLINED → ISSUED | ORDER_CANCELLATION_WITHDRAWN |
+| `decline`: the reason does not convince | MANAGER, final approver | CANCELLATION_REQUESTED → CANCELLATION_DECLINED | ORDER_CANCELLATION_DECLINED |
+
+Roles, input, checks and their order are those of §2.8.1, with `cancellation_request_id` in place of `correction_request_id`, and the two
+kinds exchanged: asking while a cancellation is already pending is 409 `ORDER_UNSETTLED`, and the id of a correction never matches
+`cancellation_request_id` (409 `ORDER_CHANGED`). On success only the order's status changes and one audit entry is written: not the
+request (not even `updated_at`), and no budget.
+
+- **One request per order.** Asking for the other kind replaces the request that is pending or was declined, in one step. Withdrawing first
+  would state that the order still stands. There is no event of its own for this: the new entry names the replaced one in `replaces_request_id`.
+- **Pending or declined**, a cancellation blocks as a correction does: the order still counts, so no other order can be recorded, and
+  the budget keeps the amount. After a decline it is not settled whether the order still stands.
+- **Procurement can always withdraw**, pending or declined, with a reason. The order is then ISSUED again.
 
 ## 3. Example JSON
 
@@ -577,7 +626,7 @@ that an order was recorded as placed, not that it still stands, so a client must
 ```
 
 When a Manager confirms that this order was never placed (§2.8.1), the history gains one more, again without a reason. Nothing shows that
-a correction was asked for, withdrawn or declined:
+a correction or cancellation was asked for, withdrawn or declined:
 
 ```json
 { "event": "ORDER_RECORDED_IN_ERROR", "from_status": "APPROVED", "to_status": "APPROVED", "actor_role": "MANAGER", "occurred_at": "2026-10-07T13:40:02Z", "note": null }
@@ -649,10 +698,11 @@ In every staff detail since v2.6:
 
 - `approved_before_orders`: `true` on a request approved before v2.6 (§2.8). It tells "no order recorded" from "not tracked".
 - `order`: `null`, or the order that counts, `{ id, status, placed_on, supplier_name, total_amount, currency, items, unsettled_request }` (§3.6). Each
-  item is `{ id, description, quantity, received_quantity }`, where `id` is the order line's, not the requested item's. In v2.7 `status` is
-  `"ISSUED"`, `"CORRECTION_REQUESTED"` or `"CORRECTION_DECLINED"`, and `received_quantity` is always `null`.
-- `order.unsettled_request` (v2.7): `null` while ISSUED, otherwise the correction that is pending or was declined, `{ id, reason, requested_by,
-  requested_at, confirming_manager, decline_reason }` (§3.7). `decline_reason` is `null` while it is pending.
+  item is `{ id, description, quantity, received_quantity }`, where `id` is the order line's, not the requested item's. In v2.8 `status` is
+  `"ISSUED"`, `"CORRECTION_REQUESTED"`, `"CORRECTION_DECLINED"`, `"CANCELLATION_REQUESTED"` or `"CANCELLATION_DECLINED"`, and
+  `received_quantity` is always `null`.
+- `order.unsettled_request` (v2.7): `null` while ISSUED, otherwise the correction or (v2.8) cancellation that is pending or was declined, `{ id, reason,
+  requested_by, requested_at, confirming_manager, decline_reason }` (§3.7, §3.8). `order.status` says which kind it is. `decline_reason` is `null` while it is pending.
 - `orders_recorded_in_error`: kept records of orders that were never placed, newest first, as `{ id, placed_on }` (§2.8.1). Who and why is in
   the history, under the same `order_id`.
 - `history[].order`: `null` on every event but the order events (§3.6).
@@ -804,7 +854,7 @@ with `"allowed_actions": []`, and a decision from them is:
 
 `approve`/`reject` appear only for the current level's Manager on a PENDING_APPROVAL request. Procurement gets the
 assignment actions there (§2.5). On REJECTED every role gets `[]`. On APPROVED Procurement gets `["issue_order"]` while an order can be
-recorded (§2.8); the actions on a recorded order, for Procurement and for the Manager who gave the final approval, are in §2.8.1.
+recorded (§2.8); the actions on a recorded order, for Procurement and for the Manager who gave the final approval, are in the table in §2.8.1.
 
 `POST /api/requests/100/approve` `{ "expected_approval_level": 1, "comment": "OK for Q4" }` → 200 — **partial response**:
 
@@ -979,7 +1029,7 @@ fields shown; the real body is the full staff detail from §3.2):
       "unsettled_request": null
     },
     "orders_recorded_in_error": [],
-    "allowed_actions": ["request_order_correction"]
+    "allowed_actions": ["request_order_cancellation", "request_order_correction"]
   }
 }
 ```
@@ -1047,7 +1097,7 @@ set on ORDER_ISSUED:
       }
     },
     "orders_recorded_in_error": [],
-    "allowed_actions": ["withdraw_order_correction"]
+    "allowed_actions": ["withdraw_order_correction", "request_order_cancellation"]
   }
 }
 ```
@@ -1063,7 +1113,7 @@ entry that answers it has the same one, so each answer can be matched to its rea
 ```
 
 `POST …/order/correction/decline` `{ "correction_request_id": 812, "reason": "Please check with the supplier first." }` → 200: `order.status` is
-`"CORRECTION_DECLINED"` and `order.unsettled_request.decline_reason` the reason sent. Procurement may ask again with `"replaces_request_id": 812`,
+`"CORRECTION_DECLINED"` and `order.unsettled_request.decline_reason` the reason sent. Procurement may ask again, or for a cancellation (§3.8), with `"replaces_request_id": 812`,
 or withdraw with `{ "correction_request_id": 812, "reason": "The supplier has the order." }`, which makes it `"ISSUED"` with `unsettled_request` `null`.
 
 `POST …/order/correction/confirm` `{ "correction_request_id": 812 }` by Manager M, while it is pending → 200 — **partial response**:
@@ -1083,7 +1133,7 @@ or withdraw with `{ "correction_request_id": 812, "reason": "The supplier has th
 The ORDER_RECORDED_IN_ERROR entry has the Manager as `actor`, and of its `order` object only `order_id` and `correction_request_id` set. The real
 order is then recorded with `"previous_order_id": 40` (§3.6).
 
-409 no order counts, it has ended, a correction is already pending, or an id is out of date:
+409 no order counts, it has ended, the same kind of request is already pending, or an id is out of date:
 
 ```json
 { "code": "NOT_ORDERED", "message": "No order is recorded for this request.", "details": { "current_status": "APPROVED" } }
@@ -1107,6 +1157,52 @@ order is then recorded with `"previous_order_id": 40` (§3.6).
 { "code": "NOT_ASSIGNED_MANAGER", "message": "Only the Manager who gave the final approval can confirm or decline this." }
 ```
 
+### 3.8 An order is reported as cancelled with the supplier
+
+Correction 812 of order 40 is pending (§3.7), but Procurement finds out that the order was placed and has since been cancelled. `POST
+/api/requests/100/order/cancellation` `{ "order_id": 40, "replaces_request_id": 812, "reason": "Cancelled by phone, nothing was delivered." }` → 200 —
+**partial response**; the other `order` fields are unchanged. From an ISSUED order it is the same, with `"replaces_request_id": null`:
+
+```json
+{
+  "data": {
+    "id": 100,
+    "status": "APPROVED",
+    "order": {
+      "id": 40,
+      "status": "CANCELLATION_REQUESTED",
+      "unsettled_request": {
+        "id": 815,
+        "reason": "Cancelled by phone, nothing was delivered.",
+        "requested_by": { "id": 2, "name": "Procurement P", "role": "PROCUREMENT" },
+        "requested_at": "2026-10-06T14:05:00Z",
+        "confirming_manager": { "id": 3, "name": "Manager M" },
+        "decline_reason": null
+      }
+    },
+    "orders_recorded_in_error": [],
+    "allowed_actions": ["withdraw_order_cancellation", "request_order_correction"]
+  }
+}
+```
+
+The `order` object of the ORDER_CANCELLATION_REQUESTED history entry, with its own id as `cancellation_request_id`:
+
+```json
+{
+  "order_id": 40, "placed_on": null, "correction_request_id": null, "cancellation_request_id": 815,
+  "replaces_request_id": 812, "reason": "Cancelled by phone, nothing was delivered.", "note": null, "released_amount": null
+}
+```
+
+Correction 812 can no longer be answered: `POST …/order/correction/confirm` `{ "correction_request_id": 812 }` is now 409 `ORDER_CHANGED` with
+`"order_status": "CANCELLATION_REQUESTED"`.
+
+`POST …/order/cancellation/decline` `{ "cancellation_request_id": 815, "reason": "Please get it in writing." }` by Manager M → 200: `order.status` is
+`"CANCELLATION_DECLINED"` and `order.unsettled_request.decline_reason` the reason sent. Procurement may ask again, or for a correction, with
+`"replaces_request_id": 815`, or withdraw with `{ "cancellation_request_id": 815, "reason": "The supplier delivers after all." }`, which makes it
+`"ISSUED"` with `unsettled_request` `null`.
+
 ## 4. Error contract
 
 Error envelope (never wrapped in `data`):
@@ -1121,7 +1217,7 @@ the budget conflicts have only `budget_id` or `current_amount`, no `current_stat
 | Status | Meaning | Codes |
 |---|---|---|
 | 401 | No valid session | `UNAUTHENTICATED` |
-| 403 | Role may never perform this action; login from a non-stateful origin; a Manager deciding a request whose current approval level is not theirs; or one answering a correction without having given the final approval | `FORBIDDEN_ROLE`, `STATEFUL_ORIGIN_REQUIRED`, `NOT_ASSIGNED_MANAGER` |
+| 403 | Role may never perform this action; login from a non-stateful origin; a Manager deciding a request whose current approval level is not theirs; or one answering a correction or cancellation of an order without having given the final approval | `FORBIDDEN_ROLE`, `STATEFUL_ORIGIN_REQUIRED`, `NOT_ASSIGNED_MANAGER` |
 | 404 | Does not exist **or** not visible (indistinguishable) | `NOT_FOUND` |
 | 409 | Valid input, but current state/level/revision/assignment/order/budget forbids it; reload, never resend automatically | `REQUEST_NOT_DRAFT`, `QUOTATIONS_LOCKED`, `ALREADY_FORWARDED`, `QUOTATIONS_CHANGED`, `NOT_PENDING_APPROVAL`, `ALREADY_DECIDED`, `REQUEST_FINAL`, `ASSIGNMENT_CHANGED`, `APPROVAL_LEVEL_CHANGED`, `BUDGET_EXISTS`, `BUDGET_CHANGED`, `REQUEST_NOT_APPROVED`, `ORDER_NOT_TRACKED`, `ORDER_EXISTS`, `ORDER_CHANGED`, `NOT_ORDERED`, `ORDER_FINAL`, `ORDER_UNSETTLED` |
 | 419 | CSRF token missing/expired (Laravel default) | `CSRF_TOKEN_MISMATCH` |
@@ -1161,7 +1257,7 @@ on purpose. (The list also names ORDER_CLOSED and ORDER_CANCELLED, which no endp
 
 Orders are staff data (v2.6): the Employee learns that an order was recorded as placed or confirmed as recorded in error, by which role
 and when, but never the supplier, the amount, the lines, `placed_on` or a reason. They are not told either that a request is outside order
-tracking, or that a correction is pending, was declined or was withdrawn. Finance sees nothing about orders.
+tracking, or that a correction or cancellation is pending, was declined or was withdrawn. Finance sees nothing about orders.
 
 Budgets are staff data (v2.5): their figures would reveal amounts. An Employee gets no budget field, and nothing in their
 responses shows that a request waits because of a budget: it stays SUBMITTED. Procurement and Managers see the budget of a request
@@ -1199,8 +1295,9 @@ calls the API, session store/lifetime, user provisioning (seeded only in MVP).
 
 **Business audit events: the five workflow steps CREATED, SUBMITTED, FORWARDED, APPROVED, REJECTED, (v2) the Manager
 assignment changes MANAGER_ASSIGNED and MANAGER_REASSIGNED, (v2.2) the first of two approvals, LEVEL_1_APPROVED, (v2.6)
-ORDER_ISSUED, and (v2.7) the four correction events ORDER_CORRECTION_REQUESTED, ORDER_CORRECTION_WITHDRAWN, ORDER_CORRECTION_DECLINED and
-ORDER_RECORDED_IN_ERROR.**
+ORDER_ISSUED, (v2.7) the four correction events ORDER_CORRECTION_REQUESTED, ORDER_CORRECTION_WITHDRAWN, ORDER_CORRECTION_DECLINED and
+ORDER_RECORDED_IN_ERROR, and (v2.8) three cancellation events, ORDER_CANCELLATION_REQUESTED, ORDER_CANCELLATION_WITHDRAWN and
+ORDER_CANCELLATION_DECLINED.**
 Draft edits, supplier changes, quotation create/edit/delete, login/logout and refused attempts create none. Budget changes
 are not request events either: they have their own append-only record, `budget_changes` (§2.7).
 
@@ -1221,6 +1318,9 @@ are not request events either: they have their own append-only record, `budget_c
 | `POST …/order/correction/withdraw` | APPROVED (unchanged) | v2.7 | ORDER_CORRECTION_WITHDRAWN |
 | `POST …/order/correction/decline` | APPROVED (unchanged) | v2.7 | ORDER_CORRECTION_DECLINED |
 | `POST …/order/correction/confirm` | APPROVED (unchanged) | v2.7 | ORDER_RECORDED_IN_ERROR |
+| `POST …/order/cancellation` | APPROVED (unchanged) | v2.8 | ORDER_CANCELLATION_REQUESTED |
+| `POST …/order/cancellation/withdraw` | APPROVED (unchanged) | v2.8 | ORDER_CANCELLATION_WITHDRAWN |
+| `POST …/order/cancellation/decline` | APPROVED (unchanged) | v2.8 | ORDER_CANCELLATION_DECLINED |
 | `POST /api/budgets`, `PATCH /api/budgets/{id}` | — | v2.4 | none (one `budget_changes` entry) |
 | login/logout | — | N7 | none |
 
@@ -1235,7 +1335,7 @@ Two forwards against one budget take turns: the second reads the figures the fir
 |---|---|
 | Forward | request, quotations, budget |
 | Rejection; final approval | request, budget |
-| First of two approvals; Manager assignment; recording an order; the four correction actions | request |
+| First of two approvals; Manager assignment; recording an order; the four correction and three cancellation actions | request |
 | Finance changes the amount | budget |
 
 No action retries: a conflict, lock timeout or deadlock fails the call and stores nothing.
@@ -1334,8 +1434,8 @@ Backstops for budgets on requests (MySQL, v2.5):
   PENDING_APPROVAL and APPROVED requests that use the budget, that a newly forwarded request has a budget, and that the budget's
   year is that of the forwarding. One class (`BudgetReservation`) writes both totals, in the transaction that changes the status.
 
-Order backstops (MySQL, v2.6). The schema already lists eight order statuses and ten order events. No endpoint writes the two
-CANCELLATION_ statuses, CLOSED and CANCELLED, or their five events yet:
+Order backstops (MySQL, v2.6). The schema already lists eight order statuses and ten order events. No endpoint writes
+CLOSED and CANCELLED, or ORDER_CLOSED and ORDER_CANCELLED, yet:
 
 - `purchase_orders`: a generated `current_for_request_id` (the request, or NULL when the status is RECORDED_IN_ERROR) with a UNIQUE key, so
   a request has at most one order that counts, in any of the other seven statuses.
@@ -1357,7 +1457,7 @@ CANCELLATION_ statuses, CLOSED and CANCELLED, or their five events yet:
 ## 8. Open ambiguities
 
 1. N8/N9 vs N6: staff acting on a DRAFT get 404 (not "Request has not been submitted").
-2. Resolved: `ALREADY_DECIDED` for decision endpoints on APPROVED/REJECTED, `NOT_PENDING_APPROVAL` on SUBMITTED; `REQUEST_FINAL` for other actions on final requests. The order actions are the exception: `REQUEST_NOT_APPROVED` when recording (§2.8), `NOT_ORDERED` for a correction (§2.8.1).
+2. Resolved: `ALREADY_DECIDED` for decision endpoints on APPROVED/REJECTED, `NOT_PENDING_APPROVAL` on SUBMITTED; `REQUEST_FINAL` for other actions on final requests. The order actions are the exception: `REQUEST_NOT_APPROVED` when recording (§2.8), `NOT_ORDERED` for a correction or cancellation (§2.8.1, §2.8.2).
 3. N26 resolved as 409 `REQUEST_NOT_DRAFT`.
 4. Resolved: approval `comment` is optional; missing, empty or whitespace-only is stored as null.
 5. Wrong password → 422 (keeps 401 meaning "no session").

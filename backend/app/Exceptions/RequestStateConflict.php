@@ -185,7 +185,7 @@ class RequestStateConflict extends ApiException
         );
     }
 
-    /** A correction can be asked for only while ISSUED, or again after a declined one. */
+    /** The same kind of request, a correction or a cancellation, is already pending. The other kind would replace it. */
     public static function orderUnsettled(PurchaseRequest $request, PurchaseOrder $order): self
     {
         return new self(
@@ -197,7 +197,7 @@ class RequestStateConflict extends ApiException
     }
 
     /**
-     * The caller acted on an order, a correction request or a list of records confirmed as errors that is no longer
+     * The caller acted on an order, a correction or cancellation request, or a list of records confirmed as errors that is no longer
      * the current one. $order is the one that counts, null when there is none.
      */
     public static function orderChanged(PurchaseRequest $request, ?PurchaseOrder $order = null): self

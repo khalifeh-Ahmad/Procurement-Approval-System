@@ -168,16 +168,24 @@ class StaffRequestDetail extends JsonResource
         if ($role === Role::Procurement && $this->status === RequestStatus::Approved) {
             return match ($this->order?->status) {
                 null => $this->approved_before_orders ? [] : ['issue_order'],
-                OrderStatus::Issued => ['request_order_correction'],
-                OrderStatus::CorrectionRequested => ['withdraw_order_correction'],
-                OrderStatus::CorrectionDeclined => ['withdraw_order_correction', 'request_order_correction'],
+                OrderStatus::Issued => ['request_order_cancellation', 'request_order_correction'],
+                // Asking for the other kind replaces the current one.
+                OrderStatus::CorrectionRequested => ['withdraw_order_correction', 'request_order_cancellation'],
+                OrderStatus::CorrectionDeclined => ['withdraw_order_correction', 'request_order_correction', 'request_order_cancellation'],
+                OrderStatus::CancellationRequested => ['withdraw_order_cancellation', 'request_order_correction'],
+                OrderStatus::CancellationDeclined => ['withdraw_order_cancellation', 'request_order_cancellation', 'request_order_correction'],
                 default => [],
             };
         }
 
-        // Only the Manager who gave the final approval, and only while a correction is pending.
-        if ($role === Role::Manager && $this->order?->status === OrderStatus::CorrectionRequested && $this->currentApproverId() === $user->id) {
-            return ['confirm_order_correction', 'decline_order_correction'];
+        // Only the Manager who gave the final approval, and only while a request is pending.
+        if ($role === Role::Manager && $this->currentApproverId() === $user->id) {
+            return match ($this->order?->status) {
+                OrderStatus::CorrectionRequested => ['confirm_order_correction', 'decline_order_correction'],
+                // No endpoint confirms a cancellation yet.
+                OrderStatus::CancellationRequested => ['decline_order_cancellation'],
+                default => [],
+            };
         }
 
         return [];
@@ -232,17 +240,21 @@ class StaffRequestDetail extends JsonResource
         ];
     }
 
-    /** The correction that is pending or was declined; null when the order has none. `order.status` says which. */
+    /** The correction or cancellation that is pending or was declined; null when the order has none. `order.status` says which. */
     private function unsettledRequest(): ?array
     {
-        $asked = $this->currentCorrectionRequest();
+        $asked = $this->currentOrderRequest();
 
         if ($asked === null) {
             return null;
         }
 
-        $declined = $this->auditEntries->first(fn ($entry) => $entry->event === AuditEvent::OrderCorrectionDeclined
-            && $entry->restricted_details['correction_request_id'] === $asked->id);
+        // The id of an entry, so it fits only one kind.
+        $declined = $this->auditEntries->first(fn ($entry) => match ($entry->event) {
+            AuditEvent::OrderCorrectionDeclined => $entry->restricted_details['correction_request_id'] === $asked->id,
+            AuditEvent::OrderCancellationDeclined => $entry->restricted_details['cancellation_request_id'] === $asked->id,
+            default => false,
+        });
 
         return [
             'id' => $asked->id,
@@ -269,7 +281,7 @@ class StaffRequestDetail extends JsonResource
             'placed_on' => $details['placed_on'] ?? null,
             // On the entry that asks, its own id: the one a withdrawal, decline or confirmation names.
             'correction_request_id' => $entry->event === AuditEvent::OrderCorrectionRequested ? $entry->id : $details['correction_request_id'] ?? null,
-            'cancellation_request_id' => $details['cancellation_request_id'] ?? null,
+            'cancellation_request_id' => $entry->event === AuditEvent::OrderCancellationRequested ? $entry->id : $details['cancellation_request_id'] ?? null,
             'replaces_request_id' => $details['replaces_request_id'] ?? null,
             'reason' => $details['reason'] ?? null,
             'note' => $details['note'] ?? null,

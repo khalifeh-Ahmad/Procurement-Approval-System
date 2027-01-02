@@ -8,8 +8,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * An order Procurement has placed with the supplier, as they recorded it: a frozen copy of the selected quotation.
- * Staff-only. Created only by RecordOrder, never deleted; only its status changes afterwards. Who recorded or corrected
- * it, and when, is in the audit log.
+ * Staff-only. Created only by RecordOrder, never deleted; only its status changes afterwards. Who recorded it,
+ * and who asked for or answered a correction or cancellation, is in the audit log.
  */
 class PurchaseOrder extends Model
 {

@@ -8,7 +8,7 @@ export type RequestStatus = 'DRAFT' | 'SUBMITTED' | 'PENDING_APPROVAL' | 'APPROV
 /**
  * Staff history events. The two Manager assignment events do not change the status and may repeat.
  * LEVEL_1_APPROVED is the first of two approvals: the request stays PENDING_APPROVAL.
- * The order events keep it APPROVED; the API does not record the cancellation events and ORDER_CLOSED yet.
+ * The order events keep it APPROVED; the API does not record ORDER_CANCELLED and ORDER_CLOSED yet.
  */
 export type AuditEvent =
   | 'CREATED'
@@ -186,7 +186,7 @@ export interface AssignmentChange {
   reason: string;
 }
 
-/** Every status but RECORDED_IN_ERROR counts as the request's order. The API does not write the CANCELLATION_ statuses, CLOSED and CANCELLED yet. */
+/** Every status but RECORDED_IN_ERROR counts as the request's order. The API does not write CLOSED and CANCELLED yet. */
 export type OrderStatus =
   | 'ISSUED'
   | 'CORRECTION_REQUESTED'
@@ -208,9 +208,9 @@ export interface Order {
   currency: string;
   /** `id` is the order line's, not the requested item's. `received_quantity` is always null so far. */
   items: { id: number; description: string; quantity: number; received_quantity: number | null }[];
-  /** The correction that is pending or was declined; `status` says which. Null on every other status. */
+  /** The correction or cancellation that is pending or was declined; `status` says which. Null on every other status. */
   unsettled_request: {
-    /** Sent back to withdraw, decline or confirm this request, or to replace it after a decline. */
+    /** Sent back to withdraw, decline or confirm this request, or to replace it. */
     id: number;
     reason: string;
     requested_by: Actor;

@@ -129,14 +129,19 @@ class PurchaseRequest extends Model
         return $this->hasMany(AuditEntry::class)->orderBy('id');
     }
 
-    /** The ORDER_CORRECTION_REQUESTED entry (staff-only) that is pending or was declined; null when the order has none. */
-    public function currentCorrectionRequest(): ?AuditEntry
+    /**
+     * The entry (staff-only) that asked for the correction or cancellation that is pending or was declined, of the kind
+     * the order's status names; null when the order has none.
+     */
+    public function currentOrderRequest(): ?AuditEntry
     {
-        if (! in_array($this->order?->status, [OrderStatus::CorrectionRequested, OrderStatus::CorrectionDeclined], true)) {
-            return null;
-        }
+        $asked = match ($this->order?->status) {
+            OrderStatus::CorrectionRequested, OrderStatus::CorrectionDeclined => AuditEvent::OrderCorrectionRequested,
+            OrderStatus::CancellationRequested, OrderStatus::CancellationDeclined => AuditEvent::OrderCancellationRequested,
+            default => null,
+        };
 
-        return $this->auditEntries->last(fn (AuditEntry $entry) => $entry->event === AuditEvent::OrderCorrectionRequested
+        return $asked === null ? null : $this->auditEntries->last(fn (AuditEntry $entry) => $entry->event === $asked
             && $entry->restricted_details['order_id'] === $this->order->id);
     }
 
@@ -162,7 +167,7 @@ class PurchaseRequest extends Model
      * The Manager of the current approval level: the only one who may decide while the request is
      * PENDING_APPROVAL. NULL on a legacy request without a Manager. scopeActionableFor() is the same
      * rule as a query; change them together. Once APPROVED, it is the Manager who gave the final approval
-     * and alone answers an order correction (SettleOrderCorrection); StaffRequestDetail names them as
+     * and alone declines or confirms a request about the order (AnswerAboutOrder); StaffRequestDetail names them as
      * confirming_manager by the same rule.
      */
     public function currentApproverId(): ?int

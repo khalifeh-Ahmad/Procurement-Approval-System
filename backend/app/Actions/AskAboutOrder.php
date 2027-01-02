@@ -12,18 +12,29 @@ use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Procurement states that the recorded order was never placed, and asks the final approver to confirm it. One transaction:
+ * Procurement states that the recorded order was never placed (a correction), or that it was cancelled with the
+ * supplier (a cancellation), and asks the final approver to confirm it. One transaction:
  *   lock the request -> an order that counts (409) -> not closed or cancelled (409) -> the order the caller saw (409)
- *   -> nothing pending (409) -> the declined request the caller saw (409)
- *   -> CORRECTION_REQUESTED -> ORDER_CORRECTION_REQUESTED audit entry -> commit.
+ *   -> the same kind not pending already (409) -> the request the caller saw, which this one replaces (409)
+ *   -> store the order's status -> audit entry -> commit.
+ * An order has at most one request that is pending or was declined, so asking for the other kind replaces it: to
+ * withdraw it first would state that the order still stands.
  * Only the order's status changes. It still counts, so no other order can be recorded, and the budget keeps the amount.
  */
-class RequestOrderCorrection
+class AskAboutOrder
 {
-    /** @param  array{order_id: int, replaces_request_id: ?int, reason: string}  $data */
-    public function handle(PurchaseRequest $request, User $actor, array $data): PurchaseRequest
+    /**
+     * @param  AuditEvent  $event  OrderCorrectionRequested or OrderCancellationRequested
+     * @param  array{order_id: int, replaces_request_id: ?int, reason: string}  $data
+     */
+    public function handle(PurchaseRequest $request, User $actor, AuditEvent $event, array $data): PurchaseRequest
     {
-        return DB::transaction(function () use ($request, $actor, $data) {
+        $status = match ($event) {
+            AuditEvent::OrderCorrectionRequested => OrderStatus::CorrectionRequested,
+            AuditEvent::OrderCancellationRequested => OrderStatus::CancellationRequested,
+        };
+
+        return DB::transaction(function () use ($request, $actor, $event, $data, $status) {
             // Lock first. The reads after it take no lock of their own, as in RecordOrder.
             $locked = PurchaseRequest::query()->whereKey($request->id)->lockForUpdate()->firstOrFail();
             $order = $locked->order;
@@ -40,22 +51,22 @@ class RequestOrderCorrection
                 throw RequestStateConflict::orderChanged($locked, $order);
             }
 
-            if ($order->status !== OrderStatus::Issued && $order->status !== OrderStatus::CorrectionDeclined) {
+            if ($order->status === $status) {
                 throw RequestStateConflict::orderUnsettled($locked, $order);
             }
 
-            // Null while ISSUED, otherwise the declined request.
-            $replacesId = $locked->currentCorrectionRequest()?->id;
+            // Null while ISSUED, otherwise the pending or declined request, of either kind.
+            $replacesId = $locked->currentOrderRequest()?->id;
             $expectedId = $data['replaces_request_id'] === null ? null : (int) $data['replaces_request_id'];
 
             if ($replacesId !== $expectedId) {
                 throw RequestStateConflict::orderChanged($locked, $order);
             }
 
-            $order->status = OrderStatus::CorrectionRequested;
+            $order->status = $status;
             $order->save();
 
-            AuditEntry::record($locked, AuditEvent::OrderCorrectionRequested, RequestStatus::Approved, RequestStatus::Approved, $actor, restrictedDetails: [
+            AuditEntry::record($locked, $event, RequestStatus::Approved, RequestStatus::Approved, $actor, restrictedDetails: [
                 'order_id' => $order->id,
                 'replaces_request_id' => $replacesId,
                 'reason' => $data['reason'],

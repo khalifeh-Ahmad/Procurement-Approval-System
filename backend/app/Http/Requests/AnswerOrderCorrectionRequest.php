@@ -6,7 +6,7 @@ use Illuminate\Foundation\Http\FormRequest;
 
 /**
  * Withdraw and decline. Input shape only (-> 422 VALIDATION_FAILED). Whether correction_request_id, the request the
- * caller saw, is still the current one (409) is checked under the row lock in SettleOrderCorrection.
+ * caller saw, is still the current one (409) is checked under the row lock in AnswerAboutOrder.
  *
  * A whitespace-only reason is blank: the global TrimStrings/ConvertEmptyStringsToNull middleware
  * turns it into null, which `required` refuses.

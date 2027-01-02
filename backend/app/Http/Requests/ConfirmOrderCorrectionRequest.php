@@ -6,7 +6,7 @@ use Illuminate\Foundation\Http\FormRequest;
 
 /**
  * Input shape only (-> 422 VALIDATION_FAILED). Whether correction_request_id, the request whose reason the Manager
- * read, is still pending (409) is checked under the row lock in SettleOrderCorrection.
+ * read, is still pending (409) is checked under the row lock in AnswerAboutOrder.
  */
 class ConfirmOrderCorrectionRequest extends FormRequest
 {

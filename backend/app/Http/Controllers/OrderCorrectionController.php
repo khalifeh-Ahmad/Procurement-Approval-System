@@ -2,12 +2,12 @@
 
 namespace App\Http\Controllers;
 
-use App\Actions\RequestOrderCorrection;
-use App\Actions\SettleOrderCorrection;
-use App\Enums\OrderStatus;
+use App\Actions\AnswerAboutOrder;
+use App\Actions\AskAboutOrder;
+use App\Enums\AuditEvent;
 use App\Http\Requests\AnswerOrderCorrectionRequest;
+use App\Http\Requests\AskAboutOrderRequest;
 use App\Http\Requests\ConfirmOrderCorrectionRequest;
-use App\Http\Requests\RequestOrderCorrectionRequest;
 use App\Http\Resources\Staff\StaffRequestDetail;
 use App\Models\PurchaseRequest;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -19,29 +19,31 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class OrderCorrectionController extends Controller
 {
-    public function store(RequestOrderCorrectionRequest $request, PurchaseRequest $purchaseRequest, RequestOrderCorrection $action): JsonResource
-    {
-        return StaffRequestDetail::for($action->handle($purchaseRequest, $request->user(), $request->validated()));
-    }
-
-    public function withdraw(AnswerOrderCorrectionRequest $request, PurchaseRequest $purchaseRequest, SettleOrderCorrection $action): JsonResource
+    public function store(AskAboutOrderRequest $request, PurchaseRequest $purchaseRequest, AskAboutOrder $action): JsonResource
     {
         return StaffRequestDetail::for(
-            $action->handle($purchaseRequest, $request->user(), OrderStatus::Issued, (int) $request->validated('correction_request_id'), $request->validated('reason'))
+            $action->handle($purchaseRequest, $request->user(), AuditEvent::OrderCorrectionRequested, $request->validated())
         );
     }
 
-    public function decline(AnswerOrderCorrectionRequest $request, PurchaseRequest $purchaseRequest, SettleOrderCorrection $action): JsonResource
+    public function withdraw(AnswerOrderCorrectionRequest $request, PurchaseRequest $purchaseRequest, AnswerAboutOrder $action): JsonResource
     {
         return StaffRequestDetail::for(
-            $action->handle($purchaseRequest, $request->user(), OrderStatus::CorrectionDeclined, (int) $request->validated('correction_request_id'), $request->validated('reason'))
+            $action->handle($purchaseRequest, $request->user(), AuditEvent::OrderCorrectionWithdrawn, (int) $request->validated('correction_request_id'), $request->validated('reason'))
         );
     }
 
-    public function confirm(ConfirmOrderCorrectionRequest $request, PurchaseRequest $purchaseRequest, SettleOrderCorrection $action): JsonResource
+    public function decline(AnswerOrderCorrectionRequest $request, PurchaseRequest $purchaseRequest, AnswerAboutOrder $action): JsonResource
     {
         return StaffRequestDetail::for(
-            $action->handle($purchaseRequest, $request->user(), OrderStatus::RecordedInError, (int) $request->validated('correction_request_id'))
+            $action->handle($purchaseRequest, $request->user(), AuditEvent::OrderCorrectionDeclined, (int) $request->validated('correction_request_id'), $request->validated('reason'))
+        );
+    }
+
+    public function confirm(ConfirmOrderCorrectionRequest $request, PurchaseRequest $purchaseRequest, AnswerAboutOrder $action): JsonResource
+    {
+        return StaffRequestDetail::for(
+            $action->handle($purchaseRequest, $request->user(), AuditEvent::OrderRecordedInError, (int) $request->validated('correction_request_id'))
         );
     }
 }
